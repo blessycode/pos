@@ -1,0 +1,672 @@
+import 'package:flutter/material.dart';
+import '../core/theme.dart';
+import '../core/dummy_data.dart';
+import '../core/formatters.dart';
+import '../widgets/shared.dart';
+import 'admin_shell.dart';
+
+class DashboardScreen extends StatefulWidget {
+  const DashboardScreen({
+    super.key,
+    required this.openPos,
+    this.onNavigate,
+  });
+
+  final VoidCallback openPos;
+  final ValueChanged<NavSection>? onNavigate;
+
+  @override
+  State<DashboardScreen> createState() => _DashboardScreenState();
+}
+
+class _DashboardScreenState extends State<DashboardScreen> {
+  String _period = 'This week';
+  String _department = 'All';
+
+  static const _periods = ['Today', 'Yesterday', 'This week', 'This month'];
+
+  List<Sale> get _scopedSales {
+    return DummyData.sales.where((s) {
+      if (s.status != 'completed') return false;
+      if (_department != 'All' && s.department != _department) return false;
+      return true;
+    }).toList();
+  }
+
+  List<Product> get _scopedProducts {
+    return DummyData.products.where((p) {
+      if (_department != 'All' && p.department != _department) return false;
+      return true;
+    }).toList();
+  }
+
+  double get _netSales => _scopedSales.fold(0.0, (sum, s) => sum + s.total);
+  int get _txCount => _scopedSales.length;
+
+  double get _grossProfit {
+    double profit = 0;
+    for (final s in _scopedSales) {
+      for (final item in s.items) {
+        final p = DummyData.products.where((x) => x.id == item.productId).firstOrNull;
+        if (p != null) {
+          profit += (item.unitPrice - p.costPrice) * item.quantity;
+        }
+      }
+    }
+    return profit;
+  }
+
+  double get _grossMargin => _netSales > 0 ? (_grossProfit / _netSales * 100) : 0;
+  int get _lowStockCount => _scopedProducts.where((p) => p.isLowStock || p.isOutOfStock).length;
+  double get _expensesTotal => DummyData.expenses.where((e) {
+        if (_department == 'GROCERY') return e.allocation == 'Grocery';
+        if (_department == 'BUTCHERY') return e.allocation == 'Butchery';
+        return true;
+      }).fold(0.0, (sum, e) => sum + e.amount);
+  double get _outstandingCredit => DummyData.customers.fold(0.0, (sum, c) => sum + c.outstandingBalance);
+
+  String _greeting() {
+    final h = DateTime.now().hour;
+    if (h < 12) return 'Good morning';
+    if (h < 17) return 'Good afternoon';
+    return 'Good evening';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final mobile = AppBreakpoints.isMobile(context);
+    final pad = mobile ? AppSpacing.lg : AppSpacing.xxl;
+
+    return SingleChildScrollView(
+      padding: EdgeInsets.fromLTRB(pad, pad, pad, AppSpacing.xxxl),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1440),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // ─── Header ──────────────────────────────────
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          '${_greeting()}, ${DummyData.currentUser.firstName}',
+                          style: AppText.pageTitle.copyWith(fontSize: mobile ? 22 : 26),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${Fmt.date(DateTime.now())} · $_period performance',
+                          style: AppText.bodyMuted,
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (!mobile)
+                    ElevatedButton.icon(
+                      onPressed: widget.openPos,
+                      icon: const Icon(Icons.point_of_sale_rounded, size: 18),
+                      label: const Text('New sale'),
+                    ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.md),
+
+              // ─── Compact Period & Department Filters ───────
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    ..._periods.map((p) {
+                      final active = _period == p;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          label: Text(
+                            p,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: active ? Colors.white : AppColors.ink,
+                            ),
+                          ),
+                          selected: active,
+                          backgroundColor: Colors.white,
+                          selectedColor: AppColors.primary,
+                          side: BorderSide(color: active ? AppColors.primary : AppColors.border),
+                          onSelected: (_) => setState(() => _period = p),
+                        ),
+                      );
+                    }),
+                    const SizedBox(width: 8),
+                    Container(
+                      height: 24,
+                      width: 1,
+                      color: AppColors.border,
+                    ),
+                    const SizedBox(width: 12),
+                    ...[('All', 'All depts'), ('GROCERY', 'Grocery'), ('BUTCHERY', 'Butchery')].map((d) {
+                      final active = _department == d.$1;
+                      final color = d.$1 == 'BUTCHERY' ? AppColors.butchery : AppColors.primary;
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ChoiceChip(
+                          label: Text(
+                            d.$2,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: active ? Colors.white : AppColors.ink,
+                            ),
+                          ),
+                          selected: active,
+                          backgroundColor: Colors.white,
+                          selectedColor: color,
+                          side: BorderSide(color: active ? color : AppColors.border),
+                          onSelected: (_) => setState(() => _department = d.$1),
+                        ),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+
+              // ─── Responsive 2-Col / 4-Col KPI Grid ─────────
+              ResponsiveKpiGrid(
+                mobileColumns: 2,
+                tabletColumns: 3,
+                desktopColumns: 3,
+                cards: [
+                  KpiCard(
+                    label: 'Net sales',
+                    value: Fmt.usd(_netSales),
+                    trend: '+12.4%',
+                    icon: Icons.payments_outlined,
+                    color: AppColors.success,
+                    onTap: () => widget.onNavigate?.call(NavSection.sales),
+                  ),
+                  KpiCard(
+                    label: 'Transactions',
+                    value: '$_txCount',
+                    trend: '$_period',
+                    icon: Icons.receipt_long_outlined,
+                    color: AppColors.info,
+                    onTap: () => widget.onNavigate?.call(NavSection.sales),
+                  ),
+                  KpiCard(
+                    label: 'Gross profit',
+                    value: Fmt.usd(_grossProfit),
+                    trend: Fmt.percent(_grossMargin),
+                    icon: Icons.trending_up_rounded,
+                    color: const Color(0xFF7C3AED),
+                  ),
+                  KpiCard(
+                    label: 'Stock alerts',
+                    value: '$_lowStockCount items',
+                    trend: _lowStockCount > 0 ? 'Attention' : 'Healthy',
+                    icon: Icons.inventory_2_outlined,
+                    color: _lowStockCount > 0 ? AppColors.warning : AppColors.success,
+                    onTap: () => widget.onNavigate?.call(NavSection.inventory),
+                  ),
+                  KpiCard(
+                    label: 'Operating expenses',
+                    value: Fmt.usd(_expensesTotal),
+                    icon: Icons.account_balance_wallet_outlined,
+                    color: AppColors.butchery,
+                    onTap: () => widget.onNavigate?.call(NavSection.expenses),
+                  ),
+                  KpiCard(
+                    label: 'Customer credit',
+                    value: Fmt.usd(_outstandingCredit),
+                    icon: Icons.people_outline,
+                    color: AppColors.error,
+                    onTap: () => widget.onNavigate?.call(NavSection.customers),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.lg),
+
+              // ─── Quick Actions ─────────────────────────────
+              _QuickActionsBar(
+                onNewSale: widget.openPos,
+                onNavigate: widget.onNavigate,
+              ),
+              const SizedBox(height: AppSpacing.lg),
+
+              // ─── Charts Section ────────────────────────────
+              LayoutBuilder(
+                builder: (context, box) {
+                  if (box.maxWidth >= 840) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(flex: 3, child: _WeeklySalesChart(period: _period)),
+                        const SizedBox(width: AppSpacing.lg),
+                        Expanded(flex: 2, child: _DepartmentAndPaymentCard()),
+                      ],
+                    );
+                  }
+                  return Column(
+                    children: [
+                      _WeeklySalesChart(period: _period),
+                      const SizedBox(height: AppSpacing.lg),
+                      _DepartmentAndPaymentCard(),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: AppSpacing.lg),
+
+              // ─── Stock Alerts & Recent Transactions ─────────
+              LayoutBuilder(
+                builder: (context, box) {
+                  if (box.maxWidth >= 840) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: _StockAlertsCard(
+                            products: _scopedProducts,
+                            onViewAll: () => widget.onNavigate?.call(NavSection.inventory),
+                          ),
+                        ),
+                        const SizedBox(width: AppSpacing.lg),
+                        Expanded(
+                          child: _RecentTransactionsCard(
+                            sales: _scopedSales,
+                            onViewAll: () => widget.onNavigate?.call(NavSection.sales),
+                          ),
+                        ),
+                      ],
+                    );
+                  }
+                  return Column(
+                    children: [
+                      _StockAlertsCard(
+                        products: _scopedProducts,
+                        onViewAll: () => widget.onNavigate?.call(NavSection.inventory),
+                      ),
+                      const SizedBox(height: AppSpacing.lg),
+                      _RecentTransactionsCard(
+                        sales: _scopedSales,
+                        onViewAll: () => widget.onNavigate?.call(NavSection.sales),
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _QuickActionsBar extends StatelessWidget {
+  const _QuickActionsBar({required this.onNewSale, this.onNavigate});
+  final VoidCallback onNewSale;
+  final ValueChanged<NavSection>? onNavigate;
+
+  @override
+  Widget build(BuildContext context) {
+    final actions = [
+      ('New Sale', Icons.point_of_sale_rounded, AppColors.primary, onNewSale),
+      ('Add Product', Icons.add_box_outlined, AppColors.info, () => onNavigate?.call(NavSection.products)),
+      ('Receive Stock', Icons.local_shipping_outlined, const Color(0xFF0D9488), () => onNavigate?.call(NavSection.operations)),
+      ('Record Expense', Icons.receipt_outlined, AppColors.butchery, () => onNavigate?.call(NavSection.expenses)),
+      ('View Reports', Icons.bar_chart_rounded, const Color(0xFF7C3AED), () => onNavigate?.call(NavSection.reports)),
+    ];
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: actions.map((a) => Padding(
+          padding: const EdgeInsets.only(right: 8),
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              backgroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            ),
+            onPressed: a.$4,
+            icon: Icon(a.$2, size: 16, color: a.$3),
+            label: Text(a.$1, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+          ),
+        )).toList(),
+      ),
+    );
+  }
+}
+
+class _WeeklySalesChart extends StatefulWidget {
+  const _WeeklySalesChart({required this.period});
+  final String period;
+
+  @override
+  State<_WeeklySalesChart> createState() => _WeeklySalesChartState();
+}
+
+class _WeeklySalesChartState extends State<_WeeklySalesChart> {
+  int _selectedIdx = 5;
+
+  static const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  static const _grocery = [2450.0, 3200.0, 2750.0, 4400.0, 3850.0, 5286.0, 4520.0];
+  static const _butchery = [1370.0, 2140.0, 1570.0, 2700.0, 2240.0, 3134.0, 2730.0];
+
+  @override
+  Widget build(BuildContext context) {
+    final maxVal = 9000.0;
+    final selectedTotal = _grocery[_selectedIdx] + _butchery[_selectedIdx];
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Sales Trend', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.ink)),
+                      SizedBox(height: 2),
+                      Text('Grocery vs Butchery daily revenue', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Text(Fmt.usd(selectedTotal), style: AppText.cardValue.copyWith(fontSize: 18)),
+                    Text('${_days[_selectedIdx]} total', style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                _LegendDot(AppColors.grocery, 'Grocery (${Fmt.usd(_grocery[_selectedIdx])})'),
+                const SizedBox(width: 16),
+                _LegendDot(AppColors.butchery, 'Butchery (${Fmt.usd(_butchery[_selectedIdx])})'),
+              ],
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              height: 150,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: List.generate(7, (i) {
+                  final gH = (_grocery[i] / maxVal) * 118;
+                  final bH = (_butchery[i] / maxVal) * 118;
+                  final active = i == _selectedIdx;
+                  return Expanded(
+                    child: GestureDetector(
+                      onTap: () => setState(() => _selectedIdx = i),
+                      behavior: HitTestBehavior.opaque,
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Container(
+                            width: 22,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(5),
+                              border: active ? Border.all(color: AppColors.ink, width: 1.5) : null,
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Container(
+                                  height: bH,
+                                  decoration: BoxDecoration(
+                                    color: active ? AppColors.butchery : AppColors.butchery.withValues(alpha: 0.45),
+                                    borderRadius: const BorderRadius.vertical(top: Radius.circular(4)),
+                                  ),
+                                ),
+                                Container(
+                                  height: gH,
+                                  decoration: BoxDecoration(
+                                    color: active ? AppColors.grocery : AppColors.grocery.withValues(alpha: 0.45),
+                                    borderRadius: const BorderRadius.vertical(bottom: Radius.circular(4)),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            _days[i],
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                              color: active ? AppColors.ink : AppColors.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _LegendDot extends StatelessWidget {
+  const _LegendDot(this.color, this.label);
+  final Color color;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          const SizedBox(width: 6),
+          Text(label, style: const TextStyle(fontSize: 11, color: AppColors.muted, fontWeight: FontWeight.w500)),
+        ],
+      );
+}
+
+class _DepartmentAndPaymentCard extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final grocery = DummyData.grocerySales;
+    final butchery = DummyData.butcherySales;
+    final total = grocery + butchery;
+    final gShare = total > 0 ? grocery / total : 0.0;
+    final bShare = total > 0 ? butchery / total : 0.0;
+
+    final completed = DummyData.sales.where((s) => s.status == 'completed').toList();
+    final paymentMap = <String, double>{};
+    for (final s in completed) {
+      paymentMap[s.paymentMethod] = (paymentMap[s.paymentMethod] ?? 0) + s.total;
+    }
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Department & Payment Mix', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: AppColors.ink)),
+            const SizedBox(height: 2),
+            const Text('Completed sales distribution', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+            const SizedBox(height: 16),
+            _ProgressRow('Grocery', Fmt.usd(grocery), gShare, AppColors.grocery),
+            const SizedBox(height: 12),
+            _ProgressRow('Butchery', Fmt.usd(butchery), bShare, AppColors.butchery),
+            const Divider(height: 24),
+            const Text('By payment method', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.muted)),
+            const SizedBox(height: 10),
+            ...paymentMap.entries.map((e) => Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(e.key, style: const TextStyle(fontSize: 13, color: AppColors.ink)),
+                      Text(Fmt.usd(e.value), style: AppText.money),
+                    ],
+                  ),
+                )),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ProgressRow extends StatelessWidget {
+  const _ProgressRow(this.name, this.value, this.share, this.color);
+  final String name, value;
+  final double share;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Column(
+        children: [
+          Row(
+            children: [
+              Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+              const SizedBox(width: 8),
+              Text(name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+              const SizedBox(width: 6),
+              Text('${(share * 100).toStringAsFixed(0)}%', style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+              const Spacer(),
+              Text(value, style: AppText.money),
+            ],
+          ),
+          const SizedBox(height: 6),
+          LinearProgressIndicator(
+            value: share,
+            minHeight: 6,
+            color: color,
+            backgroundColor: AppColors.backgroundAlt,
+            borderRadius: BorderRadius.circular(6),
+          ),
+        ],
+      );
+}
+
+class _StockAlertsCard extends StatelessWidget {
+  const _StockAlertsCard({required this.products, required this.onViewAll});
+  final List<Product> products;
+  final VoidCallback onViewAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final alerts = products.where((p) => p.isLowStock || p.isOutOfStock).toList();
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.warning_amber_rounded, color: AppColors.warning, size: 18),
+                const SizedBox(width: 8),
+                const Expanded(child: Text('Low-Stock Alerts', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
+                TextButton(onPressed: onViewAll, child: const Text('Manage')),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (alerts.isEmpty)
+              const EmptyState(icon: Icons.check_circle_outline, title: 'All stock levels healthy')
+            else
+              ...alerts.take(5).map((p) => Container(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.borderLight))),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(p.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                              Text('${p.sku} · ${p.stockDisplay}', style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+                            ],
+                          ),
+                        ),
+                        StatusBadge(p.statusLabel, color: p.statusColor),
+                      ],
+                    ),
+                  )),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _RecentTransactionsCard extends StatelessWidget {
+  const _RecentTransactionsCard({required this.sales, required this.onViewAll});
+  final List<Sale> sales;
+  final VoidCallback onViewAll;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Expanded(child: Text('Recent Transactions', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700))),
+                TextButton(onPressed: onViewAll, child: const Text('View all')),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (sales.isEmpty)
+              const EmptyState(icon: Icons.receipt_long_outlined, title: 'No recent transactions')
+            else
+              ...sales.take(5).map((s) => Container(
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.borderLight))),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: (s.department == 'GROCERY' ? AppColors.grocery : AppColors.butchery).withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(
+                            Icons.receipt_outlined,
+                            size: 16,
+                            color: s.department == 'GROCERY' ? AppColors.grocery : AppColors.butchery,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('${s.receiptNumber} · ${s.customerName}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                              Text('${Fmt.time(s.dateTime)} · ${s.paymentMethod}', style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+                            ],
+                          ),
+                        ),
+                        Text(Fmt.usd(s.total), style: AppText.money),
+                      ],
+                    ),
+                  )),
+          ],
+        ),
+      ),
+    );
+  }
+}

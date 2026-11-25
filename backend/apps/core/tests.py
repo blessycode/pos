@@ -1,0 +1,301 @@
+from decimal import Decimal
+from django.test import TestCase
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError
+from apps.locations.models import Location, LocationType
+from apps.products.models import Category, UnitOfMeasurement, Product
+from apps.suppliers.models import Supplier
+from apps.inventory.models import Inventory, StockMovement, MovementType
+from apps.inventory.services import adjust_stock
+from apps.sales.models import Sale, PaymentMethod
+from apps.sales.services import process_sale_transaction
+from apps.transfers.models import StockTransfer, StockTransferItem, TransferStatus
+from apps.transfers.services import dispatch_stock_transfer, receive_stock_transfer
+from apps.purchases.models import Purchase, PurchaseItem, PurchaseStatus
+from apps.purchases.services import receive_purchase_order
+
+User = get_user_model()
+
+class PrimeChoiceEnterprisePOSBackendTests(TestCase):
+    def setUp(self):
+        # 1. Create Warehouse and Outlet
+        self.wh = Location.objects.create(
+            code="CENTRAL_WH",
+            name="Central Warehouse",
+            location_type=LocationType.WAREHOUSE,
+            department="WAREHOUSE"
+        )
+        self.outlet = Location.objects.create(
+            code="GROCERY_TS_1",
+            name="Grocery Tuckshop 1",
+            location_type=LocationType.OUTLET,
+            department="GROCERY"
+        )
+
+        # 2. Users
+        self.admin = User.objects.create_user(
+            username="admin",
+            password="adminpassword",
+            operator_id="ADMIN",
+            pin="1111",
+            role="ADMINISTRATOR"
+        )
+        self.teller = User.objects.create_user(
+            username="teller1",
+            password="tellerpassword",
+            operator_id="GRC-01",
+            pin="1234",
+            role="CASHIER",
+            default_location=self.outlet
+        )
+
+        # 3. Product & Unit & Category
+        self.unit_bag = UnitOfMeasurement.objects.create(name="Bag", short_code="bag", allow_decimals=False)
+        self.category = Category.objects.create(name="Grains", code="GRAINS", department="GROCERY")
+        self.rice = Product.objects.create(
+            name="White Rice (2kg)",
+            sku="GRC-001",
+            category=self.category,
+            unit=self.unit_bag,
+            cost_price=Decimal("4.0000"),
+            retail_price=Decimal("6.0000"),
+            tax_rate=Decimal("0.00")
+        )
+
+        # 4. Initial stock
+        self.outlet_inv = Inventory.objects.create(
+            location=self.outlet,
+            product=self.rice,
+            quantity_on_hand=Decimal("10.0000")
+        )
+        self.wh_inv = Inventory.objects.create(
+            location=self.wh,
+            product=self.rice,
+            quantity_on_hand=Decimal("100.0000")
+        )
+
+    def test_pos_sale_atomic_processing(self):
+        """
+        Verify that processing a sale atomically computes server prices,
+        decrements stock, and generates stock movements.
+        """
+        items_data = [{'product_id': str(self.rice.id), 'quantity': '2'}]
+        payments_data = [{
+            'method': PaymentMethod.CASH_USD,
+            'amount': '12.00',
+            'currency': 'USD',
+            'exchange_rate': '1.000000',
+            'base_amount': '12.00'
+        }]
+
+        sale, created = process_sale_transaction(
+            cashier=self.teller,
+            location=self.outlet,
+            items_data=items_data,
+            payments_data=payments_data,
+            idempotency_key="TEST-SALE-001"
+        )
+
+        self.assertTrue(created)
+        self.assertEqual(sale.total_amount, Decimal("12.0000"))
+        self.assertEqual(sale.amount_paid, Decimal("12.0000"))
+        self.assertEqual(sale.change_returned, Decimal("0.0000"))
+
+        # Verify inventory was decremented from 10 to 8
+        self.outlet_inv.refresh_from_db()
+        self.assertEqual(self.outlet_inv.quantity_on_hand, Decimal("8.0000"))
+
+        # Verify stock movement ledger
+        movement = StockMovement.objects.filter(reference=sale.receipt_number).first()
+        self.assertIsNotNone(movement)
+        self.assertEqual(movement.movement_type, MovementType.SALE)
+        self.assertEqual(movement.quantity, Decimal("-2.0000"))
+        self.assertEqual(movement.balance_after, Decimal("8.0000"))
+
+    def test_pos_sale_idempotency(self):
+        """
+        Submitting the same idempotency key twice must return the existing sale
+        without deducting stock twice.
+        """
+        items_data = [{'product_id': str(self.rice.id), 'quantity': '1'}]
+        sale1, created1 = process_sale_transaction(
+            cashier=self.teller,
+            location=self.outlet,
+            items_data=items_data,
+            payments_data=[],
+            idempotency_key="IDEMPOTENT-KEY-999"
+        )
+        self.assertTrue(created1)
+
+        sale2, created2 = process_sale_transaction(
+            cashier=self.teller,
+            location=self.outlet,
+            items_data=items_data,
+            payments_data=[],
+            idempotency_key="IDEMPOTENT-KEY-999"
+        )
+        self.assertFalse(created2)
+        self.assertEqual(sale1.id, sale2.id)
+
+        # Inventory only deducted once
+        self.outlet_inv.refresh_from_db()
+        self.assertEqual(self.outlet_inv.quantity_on_hand, Decimal("9.0000"))
+
+    def test_pos_sale_insufficient_stock_prevention(self):
+        """
+        Attempting to sell more stock than available must raise a ValidationError
+        and make zero changes to inventory.
+        """
+        items_data = [{'product_id': str(self.rice.id), 'quantity': '50'}] # only 10 available
+        with self.assertRaises(ValidationError):
+            process_sale_transaction(
+                cashier=self.teller,
+                location=self.outlet,
+                items_data=items_data,
+                payments_data=[]
+            )
+
+        self.outlet_inv.refresh_from_db()
+        self.assertEqual(self.outlet_inv.quantity_on_hand, Decimal("10.0000"))
+
+    def test_warehouse_to_outlet_transfer_flow(self):
+        """
+        Test the complete transfer lifecycle:
+        1. Request transfer from Central WH to Grocery Tuckshop 1
+        2. Dispatch: Central WH stock decrements, TRANSFER_OUT logged
+        3. Receive: Outlet stock increments, TRANSFER_IN logged
+        """
+        transfer = StockTransfer.objects.create(
+            transfer_number="TRF-TEST-001",
+            source_location=self.wh,
+            destination_location=self.outlet,
+            requested_by=self.teller
+        )
+        item = StockTransferItem.objects.create(
+            transfer=transfer,
+            product=self.rice,
+            quantity_requested=Decimal("20.0000")
+        )
+
+        # Dispatch
+        dispatch_stock_transfer(transfer, self.admin)
+        self.wh_inv.refresh_from_db()
+        self.assertEqual(self.wh_inv.quantity_on_hand, Decimal("80.0000")) # 100 - 20 = 80
+        self.assertEqual(transfer.status, TransferStatus.DISPATCHED)
+
+        # Receive at outlet
+        receive_stock_transfer(transfer, self.teller)
+        self.outlet_inv.refresh_from_db()
+        self.assertEqual(self.outlet_inv.quantity_on_hand, Decimal("30.0000")) # 10 + 20 = 30
+        self.assertEqual(transfer.status, TransferStatus.RECEIVED)
+
+    def test_supplier_purchase_order_flow(self):
+        """
+        Test supplier purchase goods receipt at Central Warehouse.
+        """
+        supplier = Supplier.objects.create(name="NatFoods", code="NATFOODS")
+        po = Purchase.objects.create(
+            po_number="PO-TEST-001",
+            supplier=supplier,
+            destination_location=self.wh,
+            ordered_by=self.admin
+        )
+        PurchaseItem.objects.create(
+            purchase=po,
+            product=self.rice,
+            quantity_ordered=Decimal("50.0000"),
+            unit_cost=Decimal("4.0000"),
+            subtotal=Decimal("200.0000")
+        )
+
+        receive_purchase_order(po, self.admin)
+        self.wh_inv.refresh_from_db()
+        self.assertEqual(self.wh_inv.quantity_on_hand, Decimal("150.0000")) # 100 + 50 = 150
+        self.assertEqual(po.status, PurchaseStatus.RECEIVED)
+
+
+from rest_framework.test import APITestCase
+from rest_framework import status
+
+class PrimeChoiceRESTAPITests(APITestCase):
+    def setUp(self):
+        self.outlet = Location.objects.create(
+            code="GROCERY_TS_1",
+            name="Grocery Tuckshop 1",
+            location_type=LocationType.OUTLET,
+            department="GROCERY"
+        )
+        self.teller = User.objects.create_user(
+            username="teller1",
+            password="tellerpassword",
+            operator_id="GRC-01",
+            pin="1234",
+            role="CASHIER",
+            default_location=self.outlet
+        )
+        self.unit_bag = UnitOfMeasurement.objects.create(name="Bag", short_code="bag", allow_decimals=False)
+        self.category = Category.objects.create(name="Grains", code="GRAINS", department="GROCERY")
+        self.rice = Product.objects.create(
+            name="White Rice (2kg)",
+            sku="GRC-001",
+            category=self.category,
+            unit=self.unit_bag,
+            cost_price=Decimal("4.0000"),
+            retail_price=Decimal("6.0000"),
+            tax_rate=Decimal("0.00")
+        )
+        Inventory.objects.create(
+            location=self.outlet,
+            product=self.rice,
+            quantity_on_hand=Decimal("25.0000")
+        )
+
+    def test_pin_login_endpoint(self):
+        response = self.client.post('/api/v1/auth/pin-login/', {
+            'operator_id': 'GRC-01',
+            'pin': '1234'
+        }, format='json')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('access', response.data)
+        self.assertIn('user', response.data)
+        self.assertEqual(response.data['user']['operator_id'], 'GRC-01')
+
+    def test_pos_checkout_endpoint(self):
+        # Authenticate teller
+        self.client.force_authenticate(user=self.teller)
+
+        payload = {
+            'location_id': str(self.outlet.id),
+            'idempotency_key': 'REST-SALE-001',
+            'items': [
+                {'product_id': str(self.rice.id), 'quantity': '3'}
+            ],
+            'payments': [
+                {
+                    'method': 'CASH_USD',
+                    'amount': '18.00',
+                    'currency': 'USD',
+                    'exchange_rate': '1.000000'
+                }
+            ]
+        }
+        response = self.client.post('/api/v1/sales/checkout/', payload, format='json')
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(response.data['total_amount'], '18.0000')
+        self.assertEqual(response.data['status'], 'COMPLETED')
+        self.assertTrue(response.data['receipt_number'].startswith('RCP-'))
+
+    def test_daily_sales_report_endpoint(self):
+        manager = User.objects.create_user(
+            username="manager1",
+            password="managerpassword",
+            role="MANAGER",
+            default_location=self.outlet
+        )
+        self.client.force_authenticate(user=manager)
+        response = self.client.get('/api/v1/reports/daily-sales/')
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertIn('total_revenue', response.data)
+        self.assertIn('outlets', response.data)
+
+
