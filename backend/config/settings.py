@@ -31,6 +31,10 @@ if not SECRET_KEY:
         raise ImproperlyConfigured('Set SECRET_KEY in the environment before running with DEBUG=False.')
     SECRET_KEY = 'local-development-only-do-not-use-in-production'
 ALLOWED_HOSTS = env.list('ALLOWED_HOSTS', default=['localhost', '127.0.0.1'])
+if os.environ.get('VERCEL'):
+    # Vercel assigns a stable production domain plus per-deployment domains.
+    # Django accepts a leading dot as the entire trusted subdomain suffix.
+    ALLOWED_HOSTS = list(dict.fromkeys([*ALLOWED_HOSTS, '.vercel.app']))
 
 # Application definition
 INSTALLED_APPS = [

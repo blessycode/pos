@@ -108,7 +108,15 @@ class ApiService {
     try { decoded = response.body.isEmpty ? null : jsonDecode(response.body); } catch (_) { decoded = null; }
     if (response.statusCode < 200 || response.statusCode >= 300) {
       var message = 'Request failed (${response.statusCode}).';
-      if (decoded is Map && decoded['detail'] != null) message = decoded['detail'].toString();
+      if (decoded is Map && decoded['detail'] != null) {
+        message = decoded['detail'].toString();
+      } else if (decoded is Map) {
+        message = decoded.entries
+            .map((entry) => '${entry.key}: ${entry.value is List ? (entry.value as List).join(', ') : entry.value}')
+            .join('\n');
+      } else if (response.statusCode == 400 && response.body.toLowerCase().contains('<html')) {
+        message = 'The server rejected its configured hostname. Deploy the latest backend update and try again.';
+      }
       throw ApiException(message, response.statusCode);
     }
     return decoded;
