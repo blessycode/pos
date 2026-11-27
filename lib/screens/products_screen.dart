@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../core/dummy_data.dart';
 import '../core/formatters.dart';
+import '../core/file_export_service.dart';
+import '../core/api_service.dart';
 import '../widgets/shared.dart';
 
 class ProductsScreen extends StatefulWidget {
@@ -253,11 +255,14 @@ class _ProductsScreenState extends State<ProductsScreen> {
       actionLabel: 'Add product',
       actionIcon: Icons.add_box_outlined,
       onAction: _addProduct,
-      secondaryActionLabel: 'Export CSV',
-      onSecondaryAction: () {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Exported ${prods.length} products to CSV'), backgroundColor: AppColors.primary),
-        );
+      secondaryActionLabel: 'Export Excel',
+      onSecondaryAction: () async {
+        try {
+          await FileExportService.saveInventoryExcel();
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Product and inventory Excel file saved.'), backgroundColor: AppColors.primary));
+        } on ApiException catch (error) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message), backgroundColor: AppColors.error));
+        }
       },
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,

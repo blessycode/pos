@@ -184,7 +184,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   KpiCard(
                     label: 'Net sales',
                     value: Fmt.usd(_netSales),
-                    trend: '+12.4%',
+                    trend: _txCount == 0 ? null : _period,
                     icon: Icons.payments_outlined,
                     color: AppColors.success,
                     onTap: () => widget.onNavigate?.call(NavSection.sales),
@@ -354,13 +354,26 @@ class _WeeklySalesChartState extends State<_WeeklySalesChart> {
   int _selectedIdx = 5;
 
   static const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  static const _grocery = [2450.0, 3200.0, 2750.0, 4400.0, 3850.0, 5286.0, 4520.0];
-  static const _butchery = [1370.0, 2140.0, 1570.0, 2700.0, 2240.0, 3134.0, 2730.0];
+  List<double> _totalsFor(String department) {
+    final now = DateTime.now();
+    final monday = DateTime(now.year, now.month, now.day).subtract(Duration(days: now.weekday - 1));
+    final totals = List<double>.filled(7, 0);
+    for (final sale in DummyData.sales) {
+      if (sale.status != 'completed' || sale.department != department) continue;
+      final day = DateTime(sale.dateTime.year, sale.dateTime.month, sale.dateTime.day);
+      final index = day.difference(monday).inDays;
+      if (index >= 0 && index < 7) totals[index] += sale.total;
+    }
+    return totals;
+  }
 
   @override
   Widget build(BuildContext context) {
-    final maxVal = 9000.0;
-    final selectedTotal = _grocery[_selectedIdx] + _butchery[_selectedIdx];
+    final grocery = _totalsFor('GROCERY');
+    final butchery = _totalsFor('BUTCHERY');
+    final highest = [...grocery, ...butchery].fold(0.0, (value, item) => item > value ? item : value);
+    final maxVal = highest <= 0 ? 1.0 : highest;
+    final selectedTotal = grocery[_selectedIdx] + butchery[_selectedIdx];
 
     return Card(
       child: Padding(
@@ -392,9 +405,9 @@ class _WeeklySalesChartState extends State<_WeeklySalesChart> {
             const SizedBox(height: 14),
             Row(
               children: [
-                _LegendDot(AppColors.grocery, 'Grocery (${Fmt.usd(_grocery[_selectedIdx])})'),
+                _LegendDot(AppColors.grocery, 'Grocery (${Fmt.usd(grocery[_selectedIdx])})'),
                 const SizedBox(width: 16),
-                _LegendDot(AppColors.butchery, 'Butchery (${Fmt.usd(_butchery[_selectedIdx])})'),
+                _LegendDot(AppColors.butchery, 'Butchery (${Fmt.usd(butchery[_selectedIdx])})'),
               ],
             ),
             const SizedBox(height: 18),
@@ -403,8 +416,8 @@ class _WeeklySalesChartState extends State<_WeeklySalesChart> {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: List.generate(7, (i) {
-                  final gH = (_grocery[i] / maxVal) * 118;
-                  final bH = (_butchery[i] / maxVal) * 118;
+                  final gH = (grocery[i] / maxVal) * 118;
+                  final bH = (butchery[i] / maxVal) * 118;
                   final active = i == _selectedIdx;
                   return Expanded(
                     child: GestureDetector(

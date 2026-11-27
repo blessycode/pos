@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../core/dummy_data.dart';
 import '../core/formatters.dart';
+import '../core/file_export_service.dart';
+import '../core/api_service.dart';
 import '../widgets/shared.dart';
 
 class InventoryScreen extends StatefulWidget {
@@ -209,10 +211,13 @@ class _InventoryScreenState extends State<InventoryScreen> {
       actionIcon: Icons.tune_rounded,
       onAction: () => _adjustStock(),
       secondaryActionLabel: 'Export Valuation',
-      onSecondaryAction: () {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Exported inventory valuation report'), backgroundColor: AppColors.primary),
-        );
+      onSecondaryAction: () async {
+        try {
+          await FileExportService.saveInventoryExcel();
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Inventory Excel file saved.'), backgroundColor: AppColors.primary));
+        } on ApiException catch (error) {
+          if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message), backgroundColor: AppColors.error));
+        }
       },
       child: Column(
         children: [
