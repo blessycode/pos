@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'core/theme.dart';
+import 'core/api_service.dart';
+import 'core/dummy_data.dart';
 import 'screens/login_screen.dart';
+import 'screens/admin_shell.dart';
+import 'screens/pos_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -15,6 +19,28 @@ class PrimeChoiceApp extends StatelessWidget {
         debugShowCheckedModeBanner: false,
         title: 'Prime Choice — Grocery & Butchery',
         theme: AppTheme.light,
-        home: const LoginScreen(),
+        home: const _SessionGate(),
       );
+}
+
+class _SessionGate extends StatefulWidget {
+  const _SessionGate();
+  @override State<_SessionGate> createState() => _SessionGateState();
+}
+
+class _SessionGateState extends State<_SessionGate> {
+  late final Future<bool> _restore = ApiService.instance.restoreSession();
+  @override Widget build(BuildContext context) => FutureBuilder<bool>(
+    future: _restore,
+    builder: (context, snapshot) {
+      if (snapshot.connectionState != ConnectionState.done) {
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      }
+      if (snapshot.data != true) return const LoginScreen();
+      final user = DummyData.currentUser;
+      return user.isCashier
+          ? PosScreen(department: user.department ?? 'GROCERY')
+          : const AdminShell();
+    },
+  );
 }

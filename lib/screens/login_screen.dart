@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../core/theme.dart';
+import '../core/api_service.dart';
 import '../widgets/shared.dart';
 import 'admin_shell.dart';
 import 'pos_screen.dart';
@@ -37,46 +38,20 @@ class _LoginScreenState extends State<LoginScreen> {
       _error = null;
     });
 
-    await Future<void>.delayed(const Duration(milliseconds: 400));
-    if (!mounted) return;
-
     final id = _identifier.text.trim();
     final pass = _password.text;
-
-    if (_isOperatorId) {
-      if (id.toUpperCase() == 'CASH-001' && pass == '1234') {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => const PosScreen(department: 'GROCERY')),
-        );
-        return;
-      }
-      if (id.toUpperCase() == 'CASH-002' && pass == '1234') {
-        Navigator.pushReplacement(
-          context,
-          MaterialPageRoute(builder: (_) => const PosScreen(department: 'BUTCHERY')),
-        );
-        return;
-      }
-      setState(() {
-        _loading = false;
-        _error = 'Invalid operator ID or PIN. Please check your credentials.';
-      });
-      return;
+    try {
+      final user = await ApiService.instance.login(id, pass);
+      if (!mounted) return;
+      final destination = user.isCashier
+          ? PosScreen(department: user.department ?? 'GROCERY')
+          : const AdminShell();
+      Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => destination));
+    } on ApiException catch (error) {
+      if (mounted) setState(() { _loading = false; _error = error.message; });
+    } catch (_) {
+      if (mounted) setState(() { _loading = false; _error = 'Unable to sign in. Please try again.'; });
     }
-
-    if ((id == 'admin@primechoice.co.zw' || id == 'admin') && pass == 'password') {
-      Navigator.pushReplacement(
-        context,
-        MaterialPageRoute(builder: (_) => const AdminShell()),
-      );
-      return;
-    }
-
-    setState(() {
-      _loading = false;
-      _error = 'Invalid username or password. Please try again.';
-    });
   }
 
   @override
