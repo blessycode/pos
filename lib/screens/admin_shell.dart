@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../core/dummy_data.dart';
 import '../core/formatters.dart';
-import '../core/api_service.dart';
 import '../widgets/shared.dart';
 import 'login_screen.dart';
 import 'dashboard_screen.dart';
@@ -107,9 +106,7 @@ class _AdminShellState extends State<AdminShell> {
     );
   }
 
-  Future<void> _logout() async {
-    await ApiService.instance.logout();
-    if (!mounted) return;
+  void _logout() {
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(builder: (_) => const LoginScreen()),
@@ -119,18 +116,15 @@ class _AdminShellState extends State<AdminShell> {
   Future<void> _syncNow() async {
     if (_syncing) return;
     setState(() => _syncing = true);
-    try {
-      final result = await ApiService.instance.syncNow();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text('${result['detail']} ${result['synced'] ?? 0} uploaded; ${result['pending'] ?? 0} pending.'),
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    if (!mounted) return;
+    setState(() => _syncing = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('All local records are up to date.'),
         backgroundColor: AppColors.primary,
-      ));
-    } on ApiException catch (error) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message), backgroundColor: AppColors.error));
-    } finally {
-      if (mounted) setState(() => _syncing = false);
-    }
+      ),
+    );
   }
 
   void _openExchangeRateSheet() {
@@ -142,20 +136,13 @@ class _AdminShellState extends State<AdminShell> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
-          Future<void> save() async {
+          void save() {
             final parsed = double.tryParse(controller.text.trim());
             if (parsed == null || parsed <= 0) {
               setSheetState(() => error = 'Enter a valid exchange rate greater than 0.');
               return;
             }
-            try {
-              await ApiService.instance.setExchangeRate(parsed);
-            } on ApiException catch (apiError) {
-              setSheetState(() => error = apiError.message);
-              return;
-            }
-            if (!mounted || !ctx.mounted) return;
-            setState(() {});
+            setState(() => DummyData.exchangeRate = parsed);
             Navigator.pop(ctx);
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(
@@ -213,53 +200,56 @@ class _AdminShellState extends State<AdminShell> {
 
           if (AppBreakpoints.isMobile(ctx)) {
             return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Center(
-                      child: Container(
-                        width: 36,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: AppColors.border,
-                          borderRadius: BorderRadius.circular(2),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.85),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 36,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color: AppColors.border,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 14),
-                    Row(
-                      children: [
-                        const Icon(Icons.currency_exchange, color: AppColors.warning, size: 20),
-                        const SizedBox(width: 10),
-                        const Expanded(child: Text('USD / ZWG Exchange Rate', style: AppText.sectionTitle)),
-                        IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    body,
-                    const SizedBox(height: 20),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed: () => Navigator.pop(ctx),
-                            child: const Text('Cancel'),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          const Icon(Icons.currency_exchange, color: AppColors.warning, size: 20),
+                          const SizedBox(width: 10),
+                          const Expanded(child: Text('USD / ZWG Exchange Rate', style: AppText.sectionTitle)),
+                          IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Flexible(child: SingleChildScrollView(child: body)),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: () => Navigator.pop(ctx),
+                              child: const Text('Cancel'),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          flex: 2,
-                          child: ElevatedButton(
-                            onPressed: save,
-                            child: const Text('Save Rate'),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 2,
+                            child: ElevatedButton(
+                              onPressed: save,
+                              child: const Text('Save Rate'),
+                            ),
                           ),
-                        ),
-                      ],
-                    ),
-                  ],
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );

@@ -101,9 +101,15 @@ WSGI_APPLICATION = 'config.wsgi.application'
 
 # Database
 # Supports Supabase PostgreSQL, local PostgreSQL or SQLite fallback seamlessly
-DATABASES = {
-    'default': env.db('DATABASE_URL', default='sqlite:///' + str(BASE_DIR / 'db.sqlite3'))
-}
+database_url = env('DATABASE_URL', default='sqlite:///' + str(BASE_DIR / 'db.sqlite3'))
+if database_url.strip().upper() in {'[SENSITIVE]', 'SENSITIVE'}:
+    raise ImproperlyConfigured(
+        'DATABASE_URL contains a Vercel [SENSITIVE] placeholder. '
+        'Use the real Neon connection string from the Neon dashboard.'
+    )
+DATABASES = {'default': env.db_url_config(database_url)}
+if not DATABASES['default'].get('ENGINE'):
+    raise ImproperlyConfigured('DATABASE_URL is not a valid PostgreSQL or SQLite connection URL.')
 if not DEBUG and DATABASES['default']['ENGINE'].endswith('sqlite3'):
     raise ImproperlyConfigured('Set DATABASE_URL to a persistent PostgreSQL database in production.')
 # Vercel functions are short-lived. Use the database provider's pooler at

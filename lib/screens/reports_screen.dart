@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../core/dummy_data.dart';
@@ -10,92 +9,127 @@ class ReportsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final totalExpenses = DummyData.expenses.fold(0.0, (s, e) => s + e.amount);
+    final totalCredit = DummyData.customers.fold(0.0, (s, c) => s + c.outstandingBalance);
+    final totalPayable = DummyData.suppliers.fold(0.0, (s, sup) => s + sup.balanceOwed);
+
+    final reportDefs = [
+      _ReportDef(
+        title: 'Daily Sales & Receipts',
+        subtitle: 'Revenue by payment method & till shift',
+        metric: Fmt.usd(DummyData.totalSales),
+        icon: Icons.query_stats_rounded,
+        color: AppColors.primary,
+      ),
+      _ReportDef(
+        title: 'Inventory Valuation',
+        subtitle: 'Cost & retail value across departments',
+        metric: Fmt.usd(DummyData.inventoryCostValue),
+        icon: Icons.inventory_2_outlined,
+        color: AppColors.info,
+      ),
+      _ReportDef(
+        title: 'Gross Margin & Profit',
+        subtitle: 'Margin by department and product line',
+        metric: Fmt.percent(DummyData.grossMargin),
+        icon: Icons.trending_up_rounded,
+        color: const Color(0xFF7C3AED),
+      ),
+      _ReportDef(
+        title: 'Cashier & Till Performance',
+        subtitle: 'Shifts, accuracy and drawer variances',
+        metric: '${DummyData.cashiers.length} Operators',
+        icon: Icons.badge_outlined,
+        color: const Color(0xFF0D9488),
+      ),
+      _ReportDef(
+        title: 'Operating Expenses',
+        subtitle: 'Utilities, rent, wages & allocations',
+        metric: Fmt.usd(totalExpenses),
+        icon: Icons.account_balance_wallet_outlined,
+        color: AppColors.butchery,
+      ),
+      _ReportDef(
+        title: 'Customer Credit',
+        subtitle: 'Receivables & credit limit utilization',
+        metric: Fmt.usd(totalCredit),
+        icon: Icons.people_outline,
+        color: AppColors.warning,
+      ),
+      _ReportDef(
+        title: 'Supplier Accounts Payable',
+        subtitle: 'Balances owed & vendor settlements',
+        metric: Fmt.usd(totalPayable),
+        icon: Icons.local_shipping_outlined,
+        color: AppColors.error,
+      ),
+    ];
+
     return ScreenFrame(
       eyebrow: 'Business Intelligence',
-      title: 'Executive Reports & Analytics',
-      description: 'Departmental sales, stock turnover, profitability margin analysis, and cashier performance.',
-      actionLabel: 'Export All Reports',
+      title: 'Reports & Analytics',
+      description: 'Compact executive reporting across sales, margins, inventory and cash.',
+      actionLabel: 'Export Package',
       actionIcon: Icons.download_outlined,
       onAction: () {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Generating unified executive report package...'), backgroundColor: AppColors.primary),
+          const SnackBar(content: Text('Exporting complete financial report package...'), backgroundColor: AppColors.primary),
         );
       },
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          SummaryRow(items: [
-            ('LIFETIME SALES', Fmt.usd(DummyData.totalSales), AppColors.primary),
-            ('GROSS PROFIT MARGIN', Fmt.percent(DummyData.grossMargin), const Color(0xFF8C5AC7)),
-            ('INVENTORY VALUATION', Fmt.usd(DummyData.inventoryCostValue), AppColors.ink),
-          ]),
-          const SizedBox(height: 20),
-          LayoutBuilder(
-            builder: (context, box) {
-              final count = box.maxWidth > 900 ? 3 : (box.maxWidth > 560 ? 2 : 1);
-              final cards = [
-                _ReportCard(
-                  title: 'Daily Sales & Receipts',
-                  subtitle: 'Revenue breakdown by payment method (USD, EcoCash, Card, ZWG) and till shift.',
-                  metric: Fmt.usd(DummyData.totalSales),
-                  icon: Icons.query_stats_rounded,
-                  color: AppColors.primary,
-                ),
-                _ReportCard(
-                  title: 'Stock Valuation Report',
-                  subtitle: 'Cost value and retail valuation per department, location and category.',
-                  metric: Fmt.usd(DummyData.inventoryCostValue),
-                  icon: Icons.inventory_2_outlined,
-                  color: AppColors.info,
-                ),
-                _ReportCard(
-                  title: 'Low Stock & Depleted Alerts',
-                  subtitle: 'Critical stock levels below safety reorder threshold requiring POs.',
-                  metric: '${DummyData.lowStockCount} items',
-                  icon: Icons.warning_amber_rounded,
-                  color: AppColors.warning,
-                ),
-                _ReportCard(
-                  title: 'Gross Margin & Profit',
-                  subtitle: 'Sales price minus product unit cost across both grocery and butchery lines.',
-                  metric: Fmt.usd(DummyData.grossProfit),
-                  icon: Icons.trending_up_rounded,
-                  color: const Color(0xFF8C5AC7),
-                ),
-                _ReportCard(
-                  title: 'Cashier & Till Performance',
-                  subtitle: 'Total shifts, cash accuracy, transaction count and reconciliation variance.',
-                  metric: '${DummyData.cashiers.length} Operators',
-                  icon: Icons.badge_outlined,
-                  color: const Color(0xFF008B8B),
-                ),
-                _ReportCard(
-                  title: 'Operating Expenses Breakdown',
-                  subtitle: 'Electricity, rent, wages, and packaging costs allocated by department.',
-                  metric: Fmt.usd(DummyData.expenses.fold(0.0, (s, e) => s + e.amount)),
-                  icon: Icons.account_balance_wallet_outlined,
-                  color: AppColors.butchery,
-                ),
-              ];
-              final rows = <Widget>[];
-              for (var i = 0; i < cards.length; i += count) {
-                final slice = cards.skip(i).take(count).toList();
-                rows.add(
-                  IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var j = 0; j < count; j++) ...[
-                          if (j > 0) const SizedBox(width: 14),
-                          Expanded(child: j < slice.length ? slice[j] : const SizedBox.shrink()),
-                        ],
-                      ],
+          ResponsiveKpiGrid(
+            mobileColumns: 2,
+            desktopColumns: 4,
+            cards: [
+              KpiCard(label: 'Net sales', value: Fmt.usd(DummyData.totalSales), icon: Icons.payments_outlined, color: AppColors.primary),
+              KpiCard(label: 'Gross margin', value: Fmt.percent(DummyData.grossMargin), icon: Icons.trending_up, color: const Color(0xFF7C3AED)),
+              KpiCard(label: 'Stock value', value: Fmt.usd(DummyData.inventoryCostValue), icon: Icons.warehouse_outlined, color: AppColors.info),
+              KpiCard(label: 'Expenses', value: Fmt.usd(totalExpenses), icon: Icons.receipt_outlined, color: AppColors.butchery),
+            ],
+          ),
+          const SizedBox(height: AppSpacing.lg),
+          const Text('Available Reports', style: AppText.sectionTitle),
+          const SizedBox(height: AppSpacing.sm),
+
+          // Compact Interactive Report List Tiles (no oversized empty boxes!)
+          Card(
+            child: ListView.separated(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              itemCount: reportDefs.length,
+              separatorBuilder: (_, _) => const Divider(height: 1),
+              itemBuilder: (context, i) {
+                final r = reportDefs[i];
+                return ListTile(
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  leading: Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: r.color.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
                     ),
+                    child: Icon(r.icon, color: r.color, size: 20),
+                  ),
+                  title: Text(r.title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.ink)),
+                  subtitle: Text(r.subtitle, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(r.metric, style: AppText.money.copyWith(color: r.color)),
+                      const SizedBox(width: 6),
+                      const Icon(Icons.chevron_right_rounded, color: AppColors.muted, size: 20),
+                    ],
+                  ),
+                  onTap: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => ReportDetailScreen(report: r)),
                   ),
                 );
-                if (i + count < cards.length) rows.add(const SizedBox(height: 14));
-              }
-              return Column(children: rows);
-            },
+              },
+            ),
           ),
         ],
       ),
@@ -103,8 +137,8 @@ class ReportsScreen extends StatelessWidget {
   }
 }
 
-class _ReportCard extends StatelessWidget {
-  const _ReportCard({
+class _ReportDef {
+  const _ReportDef({
     required this.title,
     required this.subtitle,
     required this.metric,
@@ -114,45 +148,133 @@ class _ReportCard extends StatelessWidget {
   final String title, subtitle, metric;
   final IconData icon;
   final Color color;
+}
+
+class ReportDetailScreen extends StatefulWidget {
+  const ReportDetailScreen({super.key, required this.report});
+  final _ReportDef report;
 
   @override
-  Widget build(BuildContext context) => Card(
-    child: InkWell(
-      onTap: () {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Viewing detailed analytics for $title'), backgroundColor: color),
-        );
-      },
-      borderRadius: BorderRadius.circular(16),
-      child: Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(color: color.withValues(alpha: .1), borderRadius: BorderRadius.circular(11)),
-                  child: Icon(icon, color: color, size: 22),
-                ),
-                Text(metric, style: TextStyle(fontWeight: FontWeight.w900, fontSize: 16, color: color)),
-              ],
-            ),
-            const SizedBox(height: 18),
-            Column(
+  State<ReportDetailScreen> createState() => _ReportDetailScreenState();
+}
+
+class _ReportDetailScreenState extends State<ReportDetailScreen> {
+  String _range = 'This week';
+  String _dept = 'All';
+
+  @override
+  Widget build(BuildContext context) {
+    final sales = DummyData.sales.where((s) {
+      if (s.status != 'completed') return false;
+      if (_dept != 'All' && s.department != _dept) return false;
+      return true;
+    }).toList();
+    final totalRev = sales.fold(0.0, (s, x) => s + x.total);
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.report.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
+        actions: [
+          TextButton.icon(
+            onPressed: () {
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text('Exported ${widget.report.title} ($_range · $_dept)'), backgroundColor: AppColors.primary),
+              );
+            },
+            icon: const Icon(Icons.download_outlined, size: 18),
+            label: const Text('Export'),
+          ),
+        ],
+      ),
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1000),
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(title, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 14)),
-                const SizedBox(height: 4),
-                Text(subtitle, style: const TextStyle(color: AppColors.muted, fontSize: 11, height: 1.35)),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      ...['Today', 'This week', 'This month'].map((r) {
+                        final active = _range == r;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            label: Text(r, style: TextStyle(fontSize: 11, color: active ? Colors.white : AppColors.ink)),
+                            selected: active,
+                            backgroundColor: Colors.white,
+                            selectedColor: AppColors.primary,
+                            side: BorderSide(color: active ? AppColors.primary : AppColors.border),
+                            onSelected: (_) => setState(() => _range = r),
+                          ),
+                        );
+                      }),
+                      const SizedBox(width: 8),
+                      ...[('All', 'All Depts'), ('GROCERY', 'Grocery'), ('BUTCHERY', 'Butchery')].map((d) {
+                        final active = _dept == d.$1;
+                        return Padding(
+                          padding: const EdgeInsets.only(right: 6),
+                          child: ChoiceChip(
+                            label: Text(d.$2, style: TextStyle(fontSize: 11, color: active ? Colors.white : AppColors.ink)),
+                            selected: active,
+                            backgroundColor: Colors.white,
+                            selectedColor: AppColors.darkForest,
+                            side: BorderSide(color: active ? AppColors.darkForest : AppColors.border),
+                            onSelected: (_) => setState(() => _dept = d.$1),
+                          ),
+                        );
+                      }),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                SummaryRow(items: [
+                  ('FILTERED REVENUE', Fmt.usd(totalRev), widget.report.color),
+                  ('TRANSACTIONS', '${sales.length}', AppColors.ink),
+                  ('REPORT PERIOD', _range, AppColors.muted),
+                ]),
+                const SizedBox(height: 16),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Filtered Records (${sales.length})', style: AppText.sectionTitle),
+                        const SizedBox(height: 10),
+                        if (sales.isEmpty)
+                          const EmptyState(icon: Icons.bar_chart_outlined, title: 'No records for selected filters')
+                        else
+                          ...sales.map((s) => Container(
+                                padding: const EdgeInsets.symmetric(vertical: 10),
+                                decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.borderLight))),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text('${s.receiptNumber} · ${s.customerName}', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600)),
+                                          Text('${Fmt.dateTime(s.dateTime)} · ${s.paymentMethod}', style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+                                        ],
+                                      ),
+                                    ),
+                                    Text(Fmt.usd(s.total), style: AppText.money),
+                                  ],
+                                ),
+                              )),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
-          ],
+          ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }

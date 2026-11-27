@@ -373,7 +373,7 @@ class AuditLog {
 class CartItem {
   final Product product;
   double quantity;
-  final double unitPrice;
+  double unitPrice;
 
   CartItem({
     required this.product,

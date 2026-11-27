@@ -153,28 +153,31 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
           if (AppBreakpoints.isMobile(ctx)) {
             return SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Row(
-                      children: [
-                        const Expanded(child: Text('Adjust Stock', style: AppText.sectionTitle)),
-                        IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    content,
-                    const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel'))),
-                        const SizedBox(width: 12),
-                        Expanded(flex: 2, child: ElevatedButton(onPressed: canApply ? apply : null, child: const Text('Apply Adjustment'))),
-                      ],
-                    ),
-                  ],
+              child: ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.85),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        children: [
+                          const Expanded(child: Text('Adjust Stock', style: AppText.sectionTitle)),
+                          IconButton(onPressed: () => Navigator.pop(ctx), icon: const Icon(Icons.close)),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Flexible(child: SingleChildScrollView(child: content)),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(child: OutlinedButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel'))),
+                          const SizedBox(width: 12),
+                          Expanded(flex: 2, child: ElevatedButton(onPressed: canApply ? apply : null, child: const Text('Apply Adjustment'))),
+                        ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
             );
