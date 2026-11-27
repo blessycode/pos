@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../core/dummy_data.dart';
 import '../core/formatters.dart';
+import '../core/file_export_service.dart';
+import '../core/api_service.dart';
 import '../widgets/shared.dart';
 import 'receipt_screen.dart';
 
@@ -95,11 +97,14 @@ class _SalesScreenState extends State<SalesScreen> {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () {
+                    onPressed: () async {
                       Navigator.pop(ctx);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(content: Text('Downloading PDF for ${s.receiptNumber}...'), backgroundColor: AppColors.primary),
-                      );
+                      try {
+                        await FileExportService.saveReceiptPdf(s.receiptNumber);
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Receipt PDF saved.'), backgroundColor: AppColors.primary));
+                      } on ApiException catch (error) {
+                        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message), backgroundColor: AppColors.error));
+                      }
                     },
                     icon: const Icon(Icons.download_outlined, size: 16),
                     label: const Text('PDF'),
@@ -136,11 +141,7 @@ class _SalesScreenState extends State<SalesScreen> {
       description: 'Review completed, refunded and voided transactions across both departments.',
       actionLabel: 'Export Journal',
       actionIcon: Icons.download_outlined,
-      onAction: () {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Exporting sales report CSV...'), backgroundColor: AppColors.primary),
-        );
-      },
+      onAction: _exportSales,
       child: Column(
         children: [
           SummaryRow(items: [
@@ -293,6 +294,15 @@ class _SalesScreenState extends State<SalesScreen> {
         ],
       ),
     );
+  }
+
+  Future<void> _exportSales() async {
+    try {
+      await FileExportService.saveSalesExcel();
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sales Excel file saved.'), backgroundColor: AppColors.primary));
+    } on ApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message), backgroundColor: AppColors.error));
+    }
   }
 }
 

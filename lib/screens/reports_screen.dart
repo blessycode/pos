@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../core/dummy_data.dart';
 import '../core/formatters.dart';
+import '../core/file_export_service.dart';
+import '../core/api_service.dart';
 import '../widgets/shared.dart';
 
 class ReportsScreen extends StatelessWidget {
@@ -71,11 +73,7 @@ class ReportsScreen extends StatelessWidget {
       description: 'Compact executive reporting across sales, margins, inventory and cash.',
       actionLabel: 'Export Package',
       actionIcon: Icons.download_outlined,
-      onAction: () {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Exporting complete financial report package...'), backgroundColor: AppColors.primary),
-        );
-      },
+      onAction: () => _chooseExport(context),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -137,6 +135,36 @@ class ReportsScreen extends StatelessWidget {
   }
 }
 
+Future<void> _chooseExport(BuildContext context) async {
+  final type = await showDialog<String>(
+    context: context,
+    builder: (ctx) => SimpleDialog(
+      title: const Text('Download Excel report'),
+      children: [
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(ctx, 'sales'),
+          child: const ListTile(leading: Icon(Icons.receipt_long_outlined), title: Text('Sales journal (.xlsx)')),
+        ),
+        SimpleDialogOption(
+          onPressed: () => Navigator.pop(ctx, 'inventory'),
+          child: const ListTile(leading: Icon(Icons.inventory_2_outlined), title: Text('Inventory valuation (.xlsx)')),
+        ),
+      ],
+    ),
+  );
+  if (type == null) return;
+  try {
+    if (type == 'inventory') {
+      await FileExportService.saveInventoryExcel();
+    } else {
+      await FileExportService.saveSalesExcel();
+    }
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Excel file saved.'), backgroundColor: AppColors.primary));
+  } on ApiException catch (error) {
+    if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message), backgroundColor: AppColors.error));
+  }
+}
+
 class _ReportDef {
   const _ReportDef({
     required this.title,
@@ -176,7 +204,18 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
         title: Text(widget.report.title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 17)),
         actions: [
           TextButton.icon(
-            onPressed: () {
+            onPressed: () async {
+              try {
+                if (widget.report.title.contains('Inventory')) {
+                  await FileExportService.saveInventoryExcel();
+                } else {
+                  await FileExportService.saveSalesExcel();
+                }
+              } on ApiException catch (error) {
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message), backgroundColor: AppColors.error));
+                return;
+              }
+              if (!context.mounted) return;
               ScaffoldMessenger.of(context).showSnackBar(
                 SnackBar(content: Text('Exported ${widget.report.title} ($_range · $_dept)'), backgroundColor: AppColors.primary),
               );

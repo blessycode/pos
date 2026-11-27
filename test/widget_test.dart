@@ -117,7 +117,12 @@ void main() {
     tester.view.physicalSize = const Size(360, 780);
     tester.view.devicePixelRatio = 1.0;
     try {
-      final testSale = DummyData.sales.first;
+      final testSale = Sale(
+        id: 'test-sale', receiptNumber: 'TEST-001', dateTime: DateTime(2026, 1, 1),
+        customerName: 'Walk-in', cashierName: 'Test User', tillNumber: 'TILL-01',
+        saleType: 'RETAIL', paymentMethod: 'CASH_USD', subtotal: 10, total: 10,
+        department: 'GROCERY',
+      );
       await tester.pumpWidget(
         MaterialApp(
           theme: AppTheme.light,

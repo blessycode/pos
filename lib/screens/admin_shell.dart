@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../core/dummy_data.dart';
 import '../core/formatters.dart';
+import '../core/api_service.dart';
 import '../widgets/shared.dart';
 import 'login_screen.dart';
 import 'dashboard_screen.dart';
@@ -116,15 +117,19 @@ class _AdminShellState extends State<AdminShell> {
   Future<void> _syncNow() async {
     if (_syncing) return;
     setState(() => _syncing = true);
-    await Future<void>.delayed(const Duration(milliseconds: 300));
-    if (!mounted) return;
-    setState(() => _syncing = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('All local records are up to date.'),
+    try {
+      final result = await ApiService.instance.syncNow();
+      await ApiService.instance.refreshBusinessData();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('${result['detail'] ?? 'Synchronization completed.'} ${result['synced'] ?? 0} records uploaded.'),
         backgroundColor: AppColors.primary,
-      ),
-    );
+      ));
+    } on ApiException catch (error) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message), backgroundColor: AppColors.error));
+    } finally {
+      if (mounted) setState(() => _syncing = false);
+    }
   }
 
   void _openExchangeRateSheet() {

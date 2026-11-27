@@ -1,7 +1,7 @@
 
 import 'package:flutter/material.dart';
 
-// ─── User / Auth ───────────────────────────────────────────
+// â”€â”€â”€ User / Auth â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 enum UserRole { administrator, manager, cashier, warehouseOfficer }
 
 class AppUser {
@@ -38,7 +38,7 @@ class AppUser {
   bool get isCashier => role == UserRole.cashier;
 }
 
-// ─── Product ───────────────────────────────────────────────
+// â”€â”€â”€ Product â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class Product {
   final String id;
   final String name;
@@ -91,7 +91,7 @@ class Product {
       !isActive ? const Color(0xFF64748B) : isOutOfStock ? const Color(0xFFE11D48) : isLowStock ? const Color(0xFFD98A25) : const Color(0xFF087443);
 }
 
-// ─── Category ──────────────────────────────────────────────
+// â”€â”€â”€ Category â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class Category {
   final String id;
   final String name;
@@ -99,7 +99,7 @@ class Category {
   const Category({required this.id, required this.name, required this.department});
 }
 
-// ─── Customer ──────────────────────────────────────────────
+// â”€â”€â”€ Customer â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class Customer {
   final String id;
   final String name;
@@ -124,7 +124,7 @@ class Customer {
   });
 }
 
-// ─── Supplier ──────────────────────────────────────────────
+// â”€â”€â”€ Supplier â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class Supplier {
   final String id;
   final String name;
@@ -149,7 +149,7 @@ class Supplier {
   });
 }
 
-// ─── Expense ───────────────────────────────────────────────
+// â”€â”€â”€ Expense â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class Expense {
   final String id;
   final String reference;
@@ -172,7 +172,7 @@ class Expense {
   });
 }
 
-// ─── Sale ──────────────────────────────────────────────────
+// â”€â”€â”€ Sale â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class SaleItem {
   final String productId;
   final String productName;
@@ -242,7 +242,7 @@ class Sale {
   };
 }
 
-// ─── Cash Session / Till ───────────────────────────────────
+// â”€â”€â”€ Cash Session / Till â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class CashSession {
   final String id;
   final String tillNumber;
@@ -279,7 +279,7 @@ class CashSession {
   bool get isOpen => status == 'OPEN';
 }
 
-// ─── Cashier Operator ──────────────────────────────────────
+// â”€â”€â”€ Cashier Operator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class CashierOperator {
   final String id;
   final String code;
@@ -302,7 +302,7 @@ class CashierOperator {
   });
 }
 
-// ─── Purchase ──────────────────────────────────────────────
+// â”€â”€â”€ Purchase â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class Purchase {
   final String id;
   final String poNumber;
@@ -325,7 +325,7 @@ class Purchase {
   });
 }
 
-// ─── Stock Transfer ────────────────────────────────────────
+// â”€â”€â”€ Stock Transfer â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class StockTransfer {
   final String id;
   final String transferNumber;
@@ -346,7 +346,7 @@ class StockTransfer {
   });
 }
 
-// ─── Audit Log ─────────────────────────────────────────────
+// â”€â”€â”€ Audit Log â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class AuditLog {
   final String id;
   final String timestamp;
@@ -369,7 +369,7 @@ class AuditLog {
   });
 }
 
-// ─── Cart Item ─────────────────────────────────────────────
+// â”€â”€â”€ Cart Item â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class CartItem {
   final Product product;
   double quantity;
@@ -390,7 +390,7 @@ class CartItem {
       : 1;
 }
 
-// ─── Held Sale ─────────────────────────────────────────────
+// â”€â”€â”€ Held Sale â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class HeldSale {
   final String id;
   final DateTime heldAt;
@@ -415,194 +415,30 @@ class HeldSale {
   });
 }
 
-// ═════════════════════════════════════════════════════════════
-// DUMMY DATA
-// ═════════════════════════════════════════════════════════════
+// â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
 
-/// Runtime business state populated exclusively from the Django API.
-/// The historical class name is retained temporarily to avoid a broad UI rename.
+/// Runtime business state. Lists start empty and are populated only from
+/// Django/SQLite API responses; no demo records ship in the application.
 class DummyData {
   DummyData._();
 
   static AppUser currentUser = const AppUser(
     id: '', username: '', firstName: '', lastName: '', role: UserRole.cashier,
   );
-
   static double? exchangeRate;
-  static Map<String,String> locationIds = {};
+  static Map<String, String> locationIds = {};
+  static List<Category> categories = [];
+  static List<Product> products = [];
+  static List<Customer> customers = [];
+  static List<Supplier> suppliers = [];
+  static List<Expense> expenses = [];
+  static List<Sale> sales = [];
+  static List<CashSession> cashSessions = [];
+  static List<CashierOperator> cashiers = [];
+  static List<Purchase> purchases = [];
+  static List<StockTransfer> transfers = [];
+  static List<AuditLog> auditLogs = [];
 
-  static List<Category> categories = [
-    Category(id: 'c1', name: 'Grains & Staples', department: 'GROCERY'),
-    Category(id: 'c2', name: 'Bakery', department: 'GROCERY'),
-    Category(id: 'c3', name: 'Dairy', department: 'GROCERY'),
-    Category(id: 'c4', name: 'Oils & Fats', department: 'GROCERY'),
-    Category(id: 'c5', name: 'Beverages', department: 'GROCERY'),
-    Category(id: 'c6', name: 'Canned Goods', department: 'GROCERY'),
-    Category(id: 'c7', name: 'Household', department: 'GROCERY'),
-    Category(id: 'c8', name: 'Beef', department: 'BUTCHERY'),
-    Category(id: 'c9', name: 'Chicken', department: 'BUTCHERY'),
-    Category(id: 'c10', name: 'Pork', department: 'BUTCHERY'),
-    Category(id: 'c11', name: 'Lamb', department: 'BUTCHERY'),
-    Category(id: 'c12', name: 'Processed Meats', department: 'BUTCHERY'),
-  ];
-
-  static List<Product> products = [
-    const Product(id: 'p1', name: 'Premium Rice 2kg', sku: 'GR-0024', barcode: '6001234000024', category: 'Grains & Staples', department: 'GROCERY', unit: 'bag', costPrice: 3.10, retailPrice: 4.50, wholesalePrice: 4.05, stock: 42, reorderLevel: 10),
-    const Product(id: 'p2', name: 'Brown Bread', sku: 'GR-0108', barcode: '6001234001085', category: 'Bakery', department: 'GROCERY', unit: 'loaf', costPrice: 0.85, retailPrice: 1.20, wholesalePrice: 1.05, stock: 18, reorderLevel: 15),
-    const Product(id: 'p3', name: 'Fresh Milk 1L', sku: 'GR-0142', barcode: '6001234001429', category: 'Dairy', department: 'GROCERY', unit: 'bottle', costPrice: 1.10, retailPrice: 1.65, wholesalePrice: 1.48, stock: 4, reorderLevel: 8),
-    const Product(id: 'p4', name: 'Cooking Oil 2L', sku: 'GR-0063', barcode: '6001234000635', category: 'Oils & Fats', department: 'GROCERY', unit: 'bottle', costPrice: 2.80, retailPrice: 3.95, wholesalePrice: 3.55, stock: 31, reorderLevel: 8),
-    const Product(id: 'p5', name: 'Coca-Cola 2L', sku: 'GR-0201', barcode: '5449000000996', category: 'Beverages', department: 'GROCERY', unit: 'bottle', costPrice: 1.20, retailPrice: 1.95, wholesalePrice: 1.75, stock: 56, reorderLevel: 20),
-    const Product(id: 'p6', name: 'Baked Beans 410g', sku: 'GR-0089', barcode: '6001234000895', category: 'Canned Goods', department: 'GROCERY', unit: 'can', costPrice: 0.95, retailPrice: 1.45, wholesalePrice: 1.30, stock: 72, reorderLevel: 15),
-    const Product(id: 'p7', name: 'Sunlight Soap 500ml', sku: 'GR-0154', barcode: '6001234001542', category: 'Household', department: 'GROCERY', unit: 'bottle', costPrice: 1.60, retailPrice: 2.40, wholesalePrice: 2.15, stock: 28, reorderLevel: 10),
-    const Product(id: 'p8', name: 'Mealie Meal 10kg', sku: 'GR-0001', barcode: '6001234000017', category: 'Grains & Staples', department: 'GROCERY', unit: 'bag', costPrice: 5.50, retailPrice: 7.99, wholesalePrice: 7.20, stock: 35, reorderLevel: 12),
-    const Product(id: 'p9', name: 'White Sugar 2kg', sku: 'GR-0032', barcode: '6001234000321', category: 'Grains & Staples', department: 'GROCERY', unit: 'pack', costPrice: 1.90, retailPrice: 2.80, wholesalePrice: 2.50, stock: 0, reorderLevel: 10),
-    const Product(id: 'p10', name: 'Beef Steak', sku: 'BT-0018', plu: '4018', category: 'Beef', department: 'BUTCHERY', unit: 'kg', costPrice: 5.80, retailPrice: 8.50, wholesalePrice: 7.90, stock: 77.550, reorderLevel: 15, isWeighed: true),
-    const Product(id: 'p11', name: 'Chicken Portions', sku: 'BT-0027', plu: '4027', category: 'Chicken', department: 'BUTCHERY', unit: 'kg', costPrice: 3.20, retailPrice: 4.80, wholesalePrice: 4.35, stock: 35.200, reorderLevel: 10, isWeighed: true),
-    const Product(id: 'p12', name: 'Pork Chops', sku: 'BT-0031', plu: '4031', category: 'Pork', department: 'BUTCHERY', unit: 'kg', costPrice: 4.20, retailPrice: 6.75, wholesalePrice: 6.10, stock: 0, reorderLevel: 8, isWeighed: true),
-    const Product(id: 'p13', name: 'Lamb Shoulder', sku: 'BT-0045', plu: '4045', category: 'Lamb', department: 'BUTCHERY', unit: 'kg', costPrice: 7.50, retailPrice: 11.00, wholesalePrice: 10.00, stock: 12.800, reorderLevel: 5, isWeighed: true),
-    const Product(id: 'p14', name: 'Beef Mince', sku: 'BT-0019', plu: '4019', category: 'Beef', department: 'BUTCHERY', unit: 'kg', costPrice: 4.50, retailPrice: 6.80, wholesalePrice: 6.20, stock: 22.000, reorderLevel: 10, isWeighed: true),
-    const Product(id: 'p15', name: 'Boerewors', sku: 'BT-0051', plu: '4051', category: 'Processed Meats', department: 'BUTCHERY', unit: 'kg', costPrice: 4.80, retailPrice: 7.20, wholesalePrice: 6.50, stock: 18.500, reorderLevel: 8, isWeighed: true),
-    const Product(id: 'p16', name: 'Chicken Drumsticks', sku: 'BT-0028', plu: '4028', category: 'Chicken', department: 'BUTCHERY', unit: 'kg', costPrice: 2.80, retailPrice: 4.20, wholesalePrice: 3.80, stock: 28.750, reorderLevel: 10, isWeighed: true),
-    const Product(id: 'p17', name: 'Margarine 500g', sku: 'GR-0071', barcode: '6001234000710', category: 'Dairy', department: 'GROCERY', unit: 'tub', costPrice: 1.30, retailPrice: 1.95, wholesalePrice: 1.75, stock: 15, reorderLevel: 8),
-    const Product(id: 'p18', name: 'Flour 2kg', sku: 'GR-0044', barcode: '6001234000444', category: 'Grains & Staples', department: 'GROCERY', unit: 'pack', costPrice: 1.60, retailPrice: 2.40, wholesalePrice: 2.15, stock: 50, reorderLevel: 15),
-  ];
-
-  static List<Customer> customers = [
-    const Customer(id: 'cust1', name: 'Tendai Moyo', phone: '+263 77 123 4567', email: 'tendai@email.com', type: 'retail', creditLimit: 250, outstandingBalance: 42.50),
-    const Customer(id: 'cust2', name: 'Dube Catering', phone: '+263 71 892 4410', email: 'orders@dube.co.zw', type: 'wholesale', creditLimit: 1500, outstandingBalance: 320.00),
-    const Customer(id: 'cust3', name: 'Rudo Stores', phone: '+263 78 220 1588', type: 'wholesale', creditLimit: 500, outstandingBalance: 0, isActive: false),
-    const Customer(id: 'cust4', name: 'Grace Chikwanha', phone: '+263 77 445 6789', email: 'grace@gmail.com', type: 'retail', creditLimit: 100, outstandingBalance: 0),
-    const Customer(id: 'cust5', name: 'Makoni Superette', phone: '+263 71 334 5566', email: 'info@makoni.co.zw', type: 'wholesale', creditLimit: 2000, outstandingBalance: 890.00),
-  ];
-
-  static List<Supplier> suppliers = [
-    const Supplier(id: 's1', name: 'National Foods', contactPerson: 'S. Maposa', phone: '+263 24 275 1000', email: 'sales@natfoods.co.zw', balanceOwed: 1820, code: 'SUP-NATIONAL-FOODS'),
-    const Supplier(id: 's2', name: 'Colcom Foods', contactPerson: 'P. Chari', phone: '+263 24 248 7500', email: 'orders@colcom.co.zw', balanceOwed: 760.50, code: 'SUP-COLCOM-FOODS'),
-    const Supplier(id: 's3', name: 'Dairibord', contactPerson: 'K. Moyo', phone: '+263 24 262 1800', email: 'trade@dairibord.co.zw', balanceOwed: 0, code: 'SUP-DAIRIBORD'),
-    const Supplier(id: 's4', name: 'Proton Bakery', contactPerson: 'T. Mufudza', phone: '+263 24 275 3300', email: 'sales@proton.co.zw', balanceOwed: 450, code: 'SUP-PROTON-BAKERY'),
-  ];
-
-  static List<Expense> expenses = [
-    Expense(id: 'e1', reference: 'EXP-0084', category: 'Electricity', description: 'Monthly ZETDC bill', allocation: 'Business-Wide', paymentMethod: 'Bank Transfer', amount: 480, date: DateTime(2026, 11, 23)),
-    Expense(id: 'e2', reference: 'EXP-0083', category: 'Packaging', description: 'Butchery trays and cling wrap', allocation: 'Butchery', paymentMethod: 'Cash USD', amount: 92.40, date: DateTime(2026, 11, 22)),
-    Expense(id: 'e3', reference: 'EXP-0082', category: 'Transport', description: 'Supplier collection run', allocation: 'Grocery', paymentMethod: 'Cash USD', amount: 65, date: DateTime(2026, 11, 21)),
-    Expense(id: 'e4', reference: 'EXP-0081', category: 'Wages', description: 'Weekly casual labor', allocation: 'Business-Wide', paymentMethod: 'Cash USD', amount: 320, date: DateTime(2026, 11, 20)),
-    Expense(id: 'e5', reference: 'EXP-0080', category: 'Maintenance', description: 'Cold room service', allocation: 'Butchery', paymentMethod: 'Bank Transfer', amount: 185, date: DateTime(2026, 11, 19)),
-    Expense(id: 'e6', reference: 'EXP-0079', category: 'Rent', description: 'Monthly premises rental', allocation: 'Business-Wide', paymentMethod: 'Bank Transfer', amount: 1200, date: DateTime(2026, 11, 18)),
-  ];
-
-  static final List<Sale> sales = [
-    Sale(
-      id: 'sale1', receiptNumber: 'INV-1048', dateTime: DateTime(2026, 11, 24, 14, 32),
-      customerName: 'T. Moyo', cashierName: 'B. Zhou', tillNumber: 'TILL-01',
-      saleType: 'RETAIL', paymentMethod: 'Cash USD', subtotal: 84.20, total: 84.20,
-      department: 'GROCERY', status: 'completed',
-      items: [
-        const SaleItem(productId: 'p1', productName: 'Premium Rice 2kg', quantity: 5, unit: 'bag', unitPrice: 4.50, lineTotal: 22.50),
-        const SaleItem(productId: 'p2', productName: 'Brown Bread', quantity: 10, unit: 'loaf', unitPrice: 1.20, lineTotal: 12.00),
-        const SaleItem(productId: 'p4', productName: 'Cooking Oil 2L', quantity: 3, unit: 'bottle', unitPrice: 3.95, lineTotal: 11.85),
-        const SaleItem(productId: 'p8', productName: 'Mealie Meal 10kg', quantity: 4, unit: 'bag', unitPrice: 7.99, lineTotal: 31.96),
-      ],
-      tenderedAmount: 90, changeAmount: 5.80,
-    ),
-    Sale(
-      id: 'sale2', receiptNumber: 'INV-1047', dateTime: DateTime(2026, 11, 24, 14, 18),
-      customerName: 'Walk-in', cashierName: 'B. Zhou', tillNumber: 'TILL-01',
-      saleType: 'RETAIL', paymentMethod: 'EcoCash', subtotal: 46.75, total: 46.75,
-      department: 'GROCERY', status: 'completed',
-      items: [
-        const SaleItem(productId: 'p5', productName: 'Coca-Cola 2L', quantity: 5, unit: 'bottle', unitPrice: 1.95, lineTotal: 9.75),
-        const SaleItem(productId: 'p3', productName: 'Fresh Milk 1L', quantity: 4, unit: 'bottle', unitPrice: 1.65, lineTotal: 6.60),
-        const SaleItem(productId: 'p6', productName: 'Baked Beans 410g', quantity: 8, unit: 'can', unitPrice: 1.45, lineTotal: 11.60),
-        const SaleItem(productId: 'p7', productName: 'Sunlight Soap 500ml', quantity: 2, unit: 'bottle', unitPrice: 2.40, lineTotal: 4.80),
-        const SaleItem(productId: 'p18', productName: 'Flour 2kg', quantity: 6, unit: 'pack', unitPrice: 2.40, lineTotal: 14.40),
-      ],
-    ),
-    Sale(
-      id: 'sale3', receiptNumber: 'INV-1046', dateTime: DateTime(2026, 11, 24, 12, 06),
-      customerName: 'R. Dube', cashierName: 'T. Ncube', tillNumber: 'TILL-02',
-      saleType: 'WHOLESALE', paymentMethod: 'Card', subtotal: 210, total: 210,
-      department: 'BUTCHERY', status: 'refunded',
-      items: [
-        const SaleItem(productId: 'p10', productName: 'Beef Steak', quantity: 12, unit: 'kg', unitPrice: 7.90, lineTotal: 94.80),
-        const SaleItem(productId: 'p11', productName: 'Chicken Portions', quantity: 15, unit: 'kg', unitPrice: 4.35, lineTotal: 65.25),
-        const SaleItem(productId: 'p15', productName: 'Boerewors', quantity: 7, unit: 'kg', unitPrice: 6.50, lineTotal: 45.50),
-      ],
-    ),
-    Sale(
-      id: 'sale4', receiptNumber: 'INV-1045', dateTime: DateTime(2026, 11, 24, 11, 42),
-      customerName: 'Walk-in', cashierName: 'B. Zhou', tillNumber: 'TILL-01',
-      saleType: 'RETAIL', paymentMethod: 'Cash USD', subtotal: 21.40, total: 21.40,
-      department: 'GROCERY', status: 'completed',
-      items: [
-        const SaleItem(productId: 'p2', productName: 'Brown Bread', quantity: 3, unit: 'loaf', unitPrice: 1.20, lineTotal: 3.60),
-        const SaleItem(productId: 'p3', productName: 'Fresh Milk 1L', quantity: 2, unit: 'bottle', unitPrice: 1.65, lineTotal: 3.30),
-        const SaleItem(productId: 'p17', productName: 'Margarine 500g', quantity: 1, unit: 'tub', unitPrice: 1.95, lineTotal: 1.95),
-        const SaleItem(productId: 'p1', productName: 'Premium Rice 2kg', quantity: 2, unit: 'bag', unitPrice: 4.50, lineTotal: 9.00),
-      ],
-      tenderedAmount: 25, changeAmount: 3.60,
-    ),
-    Sale(
-      id: 'sale5', receiptNumber: 'INV-1044', dateTime: DateTime(2026, 11, 23, 16, 48),
-      customerName: 'Grace Chikwanha', cashierName: 'B. Zhou', tillNumber: 'TILL-01',
-      saleType: 'RETAIL', paymentMethod: 'Cash ZWG', subtotal: 55.80, total: 55.80,
-      department: 'GROCERY', status: 'completed', exchangeRate: 36.50, zwgTotal: 2036.70,
-      items: [
-        const SaleItem(productId: 'p8', productName: 'Mealie Meal 10kg', quantity: 5, unit: 'bag', unitPrice: 7.99, lineTotal: 39.95),
-        const SaleItem(productId: 'p18', productName: 'Flour 2kg', quantity: 2, unit: 'pack', unitPrice: 2.40, lineTotal: 4.80),
-        const SaleItem(productId: 'p4', productName: 'Cooking Oil 2L', quantity: 2, unit: 'bottle', unitPrice: 3.95, lineTotal: 7.90),
-      ],
-    ),
-    Sale(
-      id: 'sale6', receiptNumber: 'INV-1043', dateTime: DateTime(2026, 11, 23, 15, 22),
-      customerName: 'Dube Catering', cashierName: 'T. Ncube', tillNumber: 'TILL-02',
-      saleType: 'WHOLESALE', paymentMethod: 'Store Credit', subtotal: 185.50, total: 185.50,
-      department: 'BUTCHERY', status: 'completed',
-      items: [
-        const SaleItem(productId: 'p10', productName: 'Beef Steak', quantity: 8, unit: 'kg', unitPrice: 7.90, lineTotal: 63.20),
-        const SaleItem(productId: 'p14', productName: 'Beef Mince', quantity: 10, unit: 'kg', unitPrice: 6.20, lineTotal: 62.00),
-        const SaleItem(productId: 'p16', productName: 'Chicken Drumsticks', quantity: 12, unit: 'kg', unitPrice: 3.80, lineTotal: 45.60),
-        const SaleItem(productId: 'p15', productName: 'Boerewors', quantity: 2, unit: 'kg', unitPrice: 6.50, lineTotal: 13.00),
-      ],
-    ),
-  ];
-
-  static final cashSessions = [
-    CashSession(id: 'cs1', tillNumber: 'TILL-01', locationName: 'Grocery Shop', department: 'GROCERY', operatorName: 'Blessed Zhou', operatorId: 'u1', openedAt: DateTime(2026, 11, 24, 8, 2), openingFloat: 100, cashSales: 1284.20, expectedCash: 1384.20),
-    CashSession(id: 'cs2', tillNumber: 'TILL-02', locationName: 'Butchery', department: 'BUTCHERY', operatorName: 'Tariro Ncube', operatorId: 'u3', openedAt: DateTime(2026, 11, 24, 8, 14), openingFloat: 100, cashSales: 842.50, expectedCash: 942.50),
-  ];
-
-  static List<CashierOperator> cashiers = [
-    CashierOperator(id: 'u1', code: 'CASH-001', name: 'Blessed Zhou', phone: '+263 77 111 2200', department: 'Grocery', currentAssignment: 'TILL-01', totalShifts: 48, onDuty: true),
-    CashierOperator(id: 'u3', code: 'CASH-002', name: 'Tariro Ncube', phone: '+263 78 420 1020', department: 'Butchery', currentAssignment: 'TILL-02', totalShifts: 41, onDuty: true),
-    CashierOperator(id: 'u4', code: 'CASH-003', name: 'Rudo Dube', phone: '+263 77 998 7766', department: 'Grocery', totalShifts: 32, onDuty: false),
-    CashierOperator(id: 'u5', code: 'CASH-004', name: 'Peter Moyo', phone: '+263 71 554 3321', department: 'Butchery', totalShifts: 26, onDuty: false),
-  ];
-
-  static List<Purchase> purchases = [
-    Purchase(id: 'pu1', poNumber: 'PO-0028', supplierName: 'National Foods', destination: 'Central Warehouse', itemCount: 4, total: 1240, receivedDate: '22 Nov 2026', status: 'Received'),
-    Purchase(id: 'pu2', poNumber: 'PO-0027', supplierName: 'Colcom Foods', destination: 'Butchery', itemCount: 6, total: 980.50, receivedDate: '21 Nov 2026', status: 'Received'),
-    Purchase(id: 'pu3', poNumber: 'PO-0026', supplierName: 'Dairibord', destination: 'Grocery Shop', itemCount: 3, total: 520, receivedDate: '20 Nov 2026', status: 'Received'),
-  ];
-
-  static List<StockTransfer> transfers = [
-    StockTransfer(id: 'tr1', transferNumber: 'TR-0017', source: 'Central Warehouse', destination: 'Grocery Shop', itemCount: 8, createdDate: 'Today · 10:12', status: 'Received'),
-    StockTransfer(id: 'tr2', transferNumber: 'TR-0016', source: 'Central Warehouse', destination: 'Butchery', itemCount: 3, createdDate: 'Yesterday', status: 'In Transit'),
-    StockTransfer(id: 'tr3', transferNumber: 'TR-0015', source: 'Grocery Shop', destination: 'Butchery', itemCount: 2, createdDate: '21 Nov 2026', status: 'Received'),
-  ];
-
-  static List<AuditLog> auditLogs = [
-    AuditLog(id: 'a1', timestamp: '24 Nov · 14:32', userName: 'Blessed Zhou', module: 'Sales', action: 'Created', department: 'Grocery', reference: 'INV-1048', details: 'Completed cash sale · 4 items · \$84.20'),
-    AuditLog(id: 'a2', timestamp: '24 Nov · 14:18', userName: 'Blessed Zhou', module: 'Sales', action: 'Created', department: 'Grocery', reference: 'INV-1047', details: 'Completed EcoCash sale · 5 items · \$46.75'),
-    AuditLog(id: 'a3', timestamp: '24 Nov · 13:46', userName: 'Tariro Ncube', module: 'Inventory', action: 'Adjusted', department: 'Butchery', reference: 'BT-0018', details: 'Stocktake variance · +2.500 kg beef steak'),
-    AuditLog(id: 'a4', timestamp: '24 Nov · 12:18', userName: 'Administrator', module: 'Settings', action: 'Updated', department: 'System', reference: 'FX-RATE', details: 'USD / ZWG exchange rate updated to 36.50'),
-    AuditLog(id: 'a5', timestamp: '24 Nov · 08:14', userName: 'System', module: 'Cash Session', action: 'Opened', department: 'Butchery', reference: 'TILL-02', details: 'Shift opened for Tariro Ncube · Float \$100.00'),
-    AuditLog(id: 'a6', timestamp: '24 Nov · 08:02', userName: 'System', module: 'Cash Session', action: 'Opened', department: 'Grocery', reference: 'TILL-01', details: 'Shift opened for Blessed Zhou · Float \$100.00'),
-    AuditLog(id: 'a7', timestamp: '23 Nov · 18:04', userName: 'Blessed Zhou', module: 'Cash Session', action: 'Closed', department: 'Grocery', reference: 'SH-0104', details: 'Shift reconciled · Variance \$0.00'),
-    AuditLog(id: 'a8', timestamp: '23 Nov · 16:48', userName: 'Grace Chikwanha', module: 'Sales', action: 'Created', department: 'Grocery', reference: 'INV-1044', details: 'Cash ZWG sale · 3 items · \$55.80 (ZWG 2,036.70)'),
-  ];
-
-  // Computed dashboard values
   static double get totalSales => sales.where((s) => s.status == 'completed').fold(0.0, (sum, s) => sum + s.total);
   static int get totalTransactions => sales.where((s) => s.status == 'completed').length;
   static double get grossProfit {
@@ -610,14 +446,12 @@ class DummyData {
     for (final sale in sales.where((s) => s.status == 'completed')) {
       for (final item in sale.items) {
         final product = products.where((p) => p.id == item.productId).firstOrNull;
-        if (product != null) {
-          profit += (item.unitPrice - product.costPrice) * item.quantity;
-        }
+        if (product != null) profit += (item.unitPrice - product.costPrice) * item.quantity;
       }
     }
     return profit;
   }
-  static double get grossMargin => totalSales > 0 ? (grossProfit / totalSales * 100) : 0;
+  static double get grossMargin => totalSales > 0 ? grossProfit / totalSales * 100 : 0;
   static int get lowStockCount => products.where((p) => p.isLowStock).length;
   static int get outOfStockCount => products.where((p) => p.isOutOfStock).length;
   static double get inventoryCostValue => products.where((p) => p.isActive).fold(0.0, (sum, p) => sum + p.costPrice * p.stock);
@@ -629,6 +463,7 @@ class DummyData {
   static double get wholesaleSales => sales.where((s) => s.status == 'completed' && s.saleType == 'WHOLESALE').fold(0.0, (sum, s) => sum + s.total);
 
   static void clearAll() {
+    currentUser = const AppUser(id: '', username: '', firstName: '', lastName: '', role: UserRole.cashier);
     exchangeRate = null;
     locationIds.clear();
     categories.clear(); products.clear(); customers.clear(); suppliers.clear();
@@ -636,3 +471,4 @@ class DummyData {
     purchases.clear(); transfers.clear(); auditLogs.clear();
   }
 }
+

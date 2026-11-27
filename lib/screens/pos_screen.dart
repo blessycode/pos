@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../core/dummy_data.dart';
 import '../core/formatters.dart';
+import '../core/api_service.dart';
 import '../widgets/shared.dart';
 import 'receipt_screen.dart';
 import 'login_screen.dart';
@@ -484,73 +485,26 @@ class _PosScreenState extends State<PosScreen> {
         department: _department,
         accent: _accent,
         onComplete: (method, tendered, change) async {
-          Navigator.pop(ctx);
-          _showReceipt(method, tendered, change);
+          try {
+            final saleId = await ApiService.instance.checkout(
+              department: _department, saleType: _saleType,
+              customerId: _selectedCustomerId, customerName: _selectedCustomerName,
+              discount: _discountAmount, paymentMethod: method, amount: tendered,
+              items: _cart.map((c) => {'product_id': c.product.id, 'quantity': c.quantity}).toList(),
+            );
+            if (!ctx.mounted) return;
+            Navigator.pop(ctx);
+            _showReceipt(saleId);
+          } on ApiException catch (error) {
+            if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(content: Text(error.message), backgroundColor: AppColors.error));
+          }
         },
       ),
     );
   }
 
-  void _showReceipt(String method, double tendered, double change) {
-    final receipt = Sale(
-      id: 'sale-new-${DateTime.now().millisecondsSinceEpoch}',
-      receiptNumber: 'INV-${1049 + Random().nextInt(100)}',
-      dateTime: DateTime.now(),
-      customerName: _selectedCustomerName,
-      cashierName: DummyData.currentUser.fullName,
-      tillNumber: _isGrocery ? 'TILL-01' : 'TILL-02',
-      saleType: _saleType,
-      paymentMethod: method,
-      subtotal: _subtotal,
-      discount: _discountAmount,
-      tax: _tax,
-      total: _totalUSD,
-      department: _department,
-      items: _cart
-          .map(
-            (c) => SaleItem(
-              productId: c.product.id,
-              productName: c.product.name,
-              quantity: c.quantity,
-              unit: c.product.unit,
-              unitPrice: c.unitPrice,
-              lineTotal: c.lineTotal,
-            ),
-          )
-          .toList(),
-      tenderedAmount: tendered,
-      changeAmount: change,
-      exchangeRate: method == 'Cash ZWG' ? DummyData.exchangeRate : null,
-      zwgTotal: method == 'Cash ZWG' ? _totalZWG : null,
-    );
-
-    // Deduct stock & record sale locally
-    for (final c in _cart) {
-      final idx = DummyData.products.indexWhere((p) => p.id == c.product.id);
-      if (idx != -1) {
-        final p = DummyData.products[idx];
-        DummyData.products[idx] = Product(
-          id: p.id,
-          name: p.name,
-          sku: p.sku,
-          barcode: p.barcode,
-          plu: p.plu,
-          category: p.category,
-          department: p.department,
-          unit: p.unit,
-          costPrice: p.costPrice,
-          retailPrice: p.retailPrice,
-          wholesalePrice: p.wholesalePrice,
-          stock: (p.stock - c.quantity).clamp(0.0, double.infinity),
-          reorderLevel: p.reorderLevel,
-          isWeighed: p.isWeighed,
-          isActive: p.isActive,
-          taxRate: p.taxRate,
-          packDescription: p.packDescription,
-        );
-      }
-    }
-    DummyData.sales.insert(0, receipt);
+  void _showReceipt(String saleId) {
+    final receipt = DummyData.sales.firstWhere((sale) => sale.id == saleId);
 
     // Clear cart
     setState(() {

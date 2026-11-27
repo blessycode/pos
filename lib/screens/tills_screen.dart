@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../core/dummy_data.dart';
 import '../core/formatters.dart';
+import '../core/api_service.dart';
 import '../widgets/shared.dart';
 
 class TillsScreen extends StatefulWidget {
@@ -14,28 +15,65 @@ class _TillsScreenState extends State<TillsScreen> {
   int _tab = 0;
 
   void _openShift() async {
+    final cashiers = _visibleCashiers;
+    if (cashiers.isEmpty) {
+      _error('Add an active cashier with a department before opening a shift.');
+      return;
+    }
     final result = await showFormDialog(
       context,
       'Open Till Register Shift',
       ['Till Register', 'Assigned Cashier', 'Opening Float (USD)'],
       dropdownFields: ['Till Register', 'Assigned Cashier'],
       dropdownOptions: {
-        'Till Register': ['TILL-01 (Grocery)', 'TILL-02 (Butchery)'],
-        'Assigned Cashier': DummyData.cashiers.map((c) => c.name).toList(),
+        'Till Register': ['TILL-01', 'TILL-02'],
+        'Assigned Cashier': cashiers.map((c) => '${c.name} (${c.code})').toList(),
       },
       initial: {'Opening Float (USD)': '100.00'},
       saveLabel: 'Open Shift',
     );
 
     if (result != null) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Shift opened on ${result['Till Register']} for ${result['Assigned Cashier']}'),
-          backgroundColor: AppColors.primary,
-        ),
-      );
+      try {
+        final selected = cashiers.firstWhere((c) => '${c.name} (${c.code})' == result['Assigned Cashier']);
+        await ApiService.instance.openCashSession(
+          tillNumber: result['Till Register']!, cashier: selected,
+          openingFloat: double.tryParse(result['Opening Float (USD)'] ?? '') ?? 0,
+        );
+        if (mounted) setState(() {});
+        _success('Shift opened on ${result['Till Register']} for ${selected.name}.');
+      } on ApiException catch (e) { _error(e.message); }
     }
+  }
+
+  List<CashierOperator> get _visibleCashiers {
+    final user = DummyData.currentUser;
+    if (user?.role == UserRole.cashier) {
+      return DummyData.cashiers.where((c) => c.id == user!.id).toList();
+    }
+    if (user?.role == UserRole.manager && user?.department != null) {
+      return DummyData.cashiers.where((c) => c.department == user!.department).toList();
+    }
+    return DummyData.cashiers;
+  }
+
+  List<CashSession> get _visibleSessions {
+    final user = DummyData.currentUser;
+    if (user?.role == UserRole.cashier) {
+      return DummyData.cashSessions.where((s) => s.operatorId == user!.id).toList();
+    }
+    if (user?.role == UserRole.manager && user?.department != null) {
+      return DummyData.cashSessions.where((s) => s.department == user!.department).toList();
+    }
+    return DummyData.cashSessions;
+  }
+
+  void _success(String message) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), backgroundColor: AppColors.primary));
+  }
+
+  void _error(String message) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), backgroundColor: AppColors.error));
   }
 
   void _closeShift(CashSession s) async {
@@ -108,14 +146,14 @@ class _TillsScreenState extends State<TillsScreen> {
             ],
           );
 
-          void confirm() {
-            Navigator.pop(ctx);
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
-                content: Text('Closed ${s.tillNumber} with variance ${Fmt.usd(variance)}'),
-                backgroundColor: AppColors.primary,
-              ),
-            );
+          void confirm() async {
+            try {
+              await ApiService.instance.closeCashSession(s, counted, notesController.text.trim());
+              if (!ctx.mounted) return;
+              Navigator.pop(ctx);
+              if (mounted) setState(() {});
+              _success('Closed ${s.tillNumber} with variance ${Fmt.usd(variance)}.');
+            } on ApiException catch (e) { _error(e.message); }
           }
 
           if (AppBreakpoints.isMobile(ctx)) {
@@ -174,19 +212,42 @@ class _TillsScreenState extends State<TillsScreen> {
     );
 
     if (result != null && result['Full Name']?.isNotEmpty == true) {
-      final newOp = CashierOperator(
-        id: 'c-${DateTime.now().millisecondsSinceEpoch}',
-        code: result['Operator ID']?.isNotEmpty == true ? result['Operator ID']! : 'CASH-00${DummyData.cashiers.length + 1}',
-        name: result['Full Name']!,
-        phone: result['Phone Number'] ?? '+263 77 000 0000',
-        department: result['Department'] ?? 'Grocery',
-      );
-      setState(() => DummyData.cashiers.add(newOp));
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Created cashier ${newOp.name} (${newOp.code})'), backgroundColor: AppColors.primary),
+      try {
+        await ApiService.instance.createCashier(
+          fullName: result['Full Name']!, phone: result['Phone Number'] ?? '',
+          department: result['Department'] ?? 'Grocery', operatorId: result['Operator ID'] ?? '',
+          username: result['Login Username'] ?? '', password: result['Initial Password'] ?? '',
+          pin: result['POS PIN (4-8 digits)'] ?? '',
         );
-      }
+        if (mounted) setState(() {});
+        _success('Cashier ${result['Full Name']} was saved to the database.');
+      } on ApiException catch (e) { _error(e.message); }
+    }
+  }
+
+  Future<void> _deleteCashier(CashierOperator cashier) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete cashier?'),
+        content: Text('${cashier.name} will immediately lose access. Historical sales and shifts will be preserved.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete Cashier'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    try {
+      await ApiService.instance.deleteCashier(cashier.id);
+      if (mounted) setState(() {});
+      _success('${cashier.name} was removed and can no longer sign in.');
+    } on ApiException catch (error) {
+      _error(error.message);
     }
   }
 
@@ -207,10 +268,10 @@ class _TillsScreenState extends State<TillsScreen> {
             mobileColumns: 2,
             desktopColumns: 4,
             cards: [
-              KpiCard(label: 'Active tills', value: '${DummyData.cashSessions.length}', icon: Icons.point_of_sale_outlined, color: AppColors.primary),
-              KpiCard(label: 'Open shifts', value: '${DummyData.cashSessions.where((s) => s.isOpen).length}', icon: Icons.lock_open_outlined, color: AppColors.success),
-              KpiCard(label: 'Cashiers on duty', value: '${DummyData.cashiers.where((c) => c.onDuty).length}', icon: Icons.badge_outlined, color: AppColors.info),
-              const KpiCard(label: 'Last shift variance', value: r'-$5.00', icon: Icons.balance_outlined, color: AppColors.warning),
+              KpiCard(label: 'Active tills', value: '${_visibleSessions.length}', icon: Icons.point_of_sale_outlined, color: AppColors.primary),
+              KpiCard(label: 'Open shifts', value: '${_visibleSessions.where((s) => s.isOpen).length}', icon: Icons.lock_open_outlined, color: AppColors.success),
+              KpiCard(label: 'Cashiers on duty', value: '${_visibleCashiers.where((c) => c.onDuty).length}', icon: Icons.badge_outlined, color: AppColors.info),
+              KpiCard(label: 'Cashiers', value: '${_visibleCashiers.length}', icon: Icons.people_outline, color: AppColors.warning),
             ],
           ),
           const SizedBox(height: AppSpacing.md),
@@ -234,7 +295,7 @@ class _TillsScreenState extends State<TillsScreen> {
     if (!mobile) {
       return DataPanel(
         columns: const ['Till', 'Dept', 'Location', 'Operator', 'Opened', 'Float', 'Cash Sales', 'Expected', 'Status', 'Action'],
-        rows: DummyData.cashSessions.map((s) => [
+        rows: _visibleSessions.map((s) => [
           Text(s.tillNumber, style: const TextStyle(fontWeight: FontWeight.w700)),
           StatusBadge(s.department == 'GROCERY' ? 'Grocery' : 'Butchery', color: s.department == 'GROCERY' ? AppColors.grocery : AppColors.butchery),
           Text(s.locationName),
@@ -256,10 +317,10 @@ class _TillsScreenState extends State<TillsScreen> {
     return ListView.separated(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      itemCount: DummyData.cashSessions.length,
+      itemCount: _visibleSessions.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (_, i) {
-        final s = DummyData.cashSessions[i];
+        final s = _visibleSessions[i];
         final deptColor = s.department == 'GROCERY' ? AppColors.grocery : AppColors.butchery;
         return Card(
           child: Padding(
@@ -307,7 +368,7 @@ class _TillsScreenState extends State<TillsScreen> {
     if (!mobile) {
       return DataPanel(
         columns: const ['Code', 'Operator', 'Phone', 'Department', 'Assignment', 'Shifts', 'Status', 'Action'],
-        rows: DummyData.cashiers.map((c) => [
+        rows: _visibleCashiers.map((c) => [
           Text(c.code, style: const TextStyle(fontWeight: FontWeight.w700)),
           Text(c.name, style: const TextStyle(fontWeight: FontWeight.w600)),
           Text(c.phone),
@@ -315,10 +376,18 @@ class _TillsScreenState extends State<TillsScreen> {
           Text(c.currentAssignment ?? 'Unassigned'),
           Text('${c.totalShifts}'),
           StatusBadge(c.onDuty ? 'On Duty' : 'Off Duty', color: c.onDuty ? AppColors.success : AppColors.muted),
-          OutlinedButton(
-            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 34), padding: const EdgeInsets.symmetric(horizontal: 10)),
-            onPressed: _openShift,
-            child: const Text('Assign', style: TextStyle(fontSize: 11)),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 34), padding: const EdgeInsets.symmetric(horizontal: 10)),
+              onPressed: _openShift,
+              child: const Text('Assign', style: TextStyle(fontSize: 11)),
+            ),
+            IconButton(
+              tooltip: 'Delete cashier', color: AppColors.error,
+              onPressed: c.onDuty ? null : () => _deleteCashier(c),
+              icon: const Icon(Icons.delete_outline, size: 19),
+            ),
+          ],
           ),
         ]).toList(),
       );
@@ -327,10 +396,10 @@ class _TillsScreenState extends State<TillsScreen> {
     return ListView.separated(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      itemCount: DummyData.cashiers.length,
+      itemCount: _visibleCashiers.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (_, i) {
-        final c = DummyData.cashiers[i];
+        final c = _visibleCashiers[i];
         return Card(
           child: Padding(
             padding: const EdgeInsets.all(14),
@@ -355,6 +424,11 @@ class _TillsScreenState extends State<TillsScreen> {
                   ),
                 ),
                 StatusBadge(c.onDuty ? 'On Duty' : 'Off Duty', color: c.onDuty ? AppColors.success : AppColors.muted),
+                IconButton(
+                  tooltip: 'Delete cashier', color: AppColors.error,
+                  onPressed: c.onDuty ? null : () => _deleteCashier(c),
+                  icon: const Icon(Icons.delete_outline),
+                ),
               ],
             ),
           ),
@@ -364,6 +438,22 @@ class _TillsScreenState extends State<TillsScreen> {
   }
 
   Widget _buildHistory(bool mobile) {
+    final databaseShifts = _visibleSessions.where((session) => !session.isOpen).toList();
+    return DataPanel(
+      columns: const ['Shift', 'Till', 'Department', 'Cashier', 'Opened', 'Expected', 'Counted', 'Variance'],
+      rows: databaseShifts.map((session) => [
+        Text(session.id, style: const TextStyle(fontWeight: FontWeight.w700)),
+        Text(session.tillNumber),
+        Text(session.department),
+        Text(session.operatorName ?? '—'),
+        Text(Fmt.dateTime(session.openedAt)),
+        moneyText(Fmt.usd(session.expectedCash)),
+        moneyText(Fmt.usd(session.actualCash ?? 0)),
+        moneyText(Fmt.usd(session.variance ?? 0)),
+      ]).toList(),
+    );
+    // Legacy presentation below is unreachable and retained temporarily only to
+    // keep this large screen stable while its mobile history layout is replaced.
     final shifts = const [
       ('SH-0104', 'TILL-01', 'Grocery', 'Blessed Zhou', '23 Nov · 08:01', '18:04', r'$100.00', r'$1,740.20', r'$1,840.20', r'$1,840.20', r'$0.00', 'Reconciled', true),
       ('SH-0103', 'TILL-02', 'Butchery', 'Tariro Ncube', '23 Nov · 08:09', '18:12', r'$100.00', r'$1,104.50', r'$1,204.50', r'$1,199.50', r'-$5.00', 'Shortage', false),

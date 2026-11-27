@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:file_saver/file_saver.dart';
+import 'package:printing/printing.dart';
+import '../core/api_service.dart';
 import '../core/theme.dart';
 import '../core/dummy_data.dart';
 import '../core/formatters.dart';
@@ -29,22 +32,12 @@ class ReceiptScreen extends StatelessWidget {
         centerTitle: false,
         actions: [
           TextButton.icon(
-            onPressed: () {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('Downloading official PDF receipt...'),
-                  backgroundColor: AppColors.primary,
-                  duration: Duration(seconds: 2),
-                ),
-              );
-            },
+            onPressed: () => _downloadPdf(context),
             icon: const Icon(Icons.download_rounded, size: 18),
             label: const Text('PDF'),
           ),
           TextButton.icon(
-            onPressed: () {
-              _showPrintDialog(context);
-            },
+            onPressed: () => _printReceipt(context),
             icon: const Icon(Icons.print_rounded, size: 18),
             label: const Text('Print'),
           ),
@@ -383,6 +376,30 @@ class ReceiptScreen extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Future<void> _downloadPdf(BuildContext context) async {
+    try {
+      final bytes = await ApiService.instance.downloadReceiptPdf(sale.receiptNumber);
+      await FileSaver.instance.saveFile(
+        name: 'receipt_${sale.receiptNumber}', bytes: bytes,
+        fileExtension: 'pdf', mimeType: MimeType.pdf,
+      );
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Receipt PDF saved.'), backgroundColor: AppColors.primary));
+    } on ApiException catch (error) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message), backgroundColor: AppColors.error));
+    }
+  }
+
+  Future<void> _printReceipt(BuildContext context) async {
+    try {
+      final bytes = await ApiService.instance.downloadReceiptPdf(sale.receiptNumber);
+      await Printing.layoutPdf(name: 'PrimeChoice ${sale.receiptNumber}', onLayout: (_) async => bytes);
+    } on ApiException catch (error) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message), backgroundColor: AppColors.error));
+    } catch (error) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Printing failed: $error'), backgroundColor: AppColors.error));
+    }
   }
 
   void _showPrintDialog(BuildContext context) {
