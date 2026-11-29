@@ -13,6 +13,7 @@ from apps.transfers.models import StockTransfer, StockTransferItem, TransferStat
 from apps.transfers.services import dispatch_stock_transfer, receive_stock_transfer
 from apps.purchases.models import Purchase, PurchaseItem, PurchaseStatus
 from apps.purchases.services import receive_purchase_order
+from apps.cash_sessions.models import CashSession, CashSessionStatus
 
 User = get_user_model()
 
@@ -249,6 +250,11 @@ class PrimeChoiceRESTAPITests(APITestCase):
             product=self.rice,
             quantity_on_hand=Decimal("25.0000")
         )
+        self.admin = User.objects.create_user(
+            username="admin-api",
+            password="strong-admin-password",
+            role="ADMINISTRATOR",
+        )
 
     def test_pin_login_endpoint(self):
         response = self.client.post('/api/v1/auth/pin-login/', {
@@ -297,5 +303,39 @@ class PrimeChoiceRESTAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn('total_revenue', response.data)
         self.assertIn('outlets', response.data)
+
+    def test_admin_closes_shift_then_deactivates_cashier(self):
+        session = CashSession.objects.create(
+            location=self.outlet,
+            operator=self.teller,
+            till_number='TILL-01',
+            opening_float=Decimal('100.00'),
+        )
+        self.client.force_authenticate(user=self.admin)
+
+        blocked = self.client.patch(
+            f'/api/v1/users/{self.teller.id}/',
+            {'is_active': False},
+            format='json',
+        )
+        self.assertEqual(blocked.status_code, status.HTTP_400_BAD_REQUEST)
+
+        closed = self.client.post('/api/v1/cash-sessions/close/', {
+            'session_id': str(session.id),
+            'closing_cash': '100.00',
+            'notes': 'End of shift',
+        }, format='json')
+        self.assertEqual(closed.status_code, status.HTTP_200_OK)
+        session.refresh_from_db()
+        self.assertEqual(session.status, CashSessionStatus.CLOSED)
+
+        deactivated = self.client.patch(
+            f'/api/v1/users/{self.teller.id}/',
+            {'is_active': False},
+            format='json',
+        )
+        self.assertEqual(deactivated.status_code, status.HTTP_200_OK)
+        self.teller.refresh_from_db()
+        self.assertFalse(self.teller.is_active)
 
 

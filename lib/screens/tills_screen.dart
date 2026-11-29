@@ -68,6 +68,9 @@ class _TillsScreenState extends State<TillsScreen> {
     return DummyData.cashSessions;
   }
 
+  List<CashSession> get _visibleOpenSessions =>
+      _visibleSessions.where((session) => session.isOpen).toList();
+
   void _success(String message) {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), backgroundColor: AppColors.primary));
   }
@@ -147,6 +150,10 @@ class _TillsScreenState extends State<TillsScreen> {
           );
 
           void confirm() async {
+            if (countedController.text.trim().isEmpty || counted < 0) {
+              _error('Enter a valid cash count of zero or more.');
+              return;
+            }
             try {
               await ApiService.instance.closeCashSession(s, counted, notesController.text.trim());
               if (!ctx.mounted) return;
@@ -304,8 +311,8 @@ class _TillsScreenState extends State<TillsScreen> {
             mobileColumns: 2,
             desktopColumns: 4,
             cards: [
-              KpiCard(label: 'Active tills', value: '${_visibleSessions.length}', icon: Icons.point_of_sale_outlined, color: AppColors.primary),
-              KpiCard(label: 'Open shifts', value: '${_visibleSessions.where((s) => s.isOpen).length}', icon: Icons.lock_open_outlined, color: AppColors.success),
+              KpiCard(label: 'Active tills', value: '${_visibleOpenSessions.length}', icon: Icons.point_of_sale_outlined, color: AppColors.primary),
+              KpiCard(label: 'Open shifts', value: '${_visibleOpenSessions.length}', icon: Icons.lock_open_outlined, color: AppColors.success),
               KpiCard(label: 'Cashiers on duty', value: '${_visibleCashiers.where((c) => c.onDuty).length}', icon: Icons.badge_outlined, color: AppColors.info),
               KpiCard(label: 'Cashiers', value: '${_visibleCashiers.length}', icon: Icons.people_outline, color: AppColors.warning),
             ],
@@ -331,7 +338,7 @@ class _TillsScreenState extends State<TillsScreen> {
     if (!mobile) {
       return DataPanel(
         columns: const ['Till', 'Dept', 'Location', 'Operator', 'Opened', 'Float', 'Cash Sales', 'Expected', 'Status', 'Action'],
-        rows: _visibleSessions.map((s) => [
+        rows: _visibleOpenSessions.map((s) => [
           Text(s.tillNumber, style: const TextStyle(fontWeight: FontWeight.w700)),
           StatusBadge(s.department == 'GROCERY' ? 'Grocery' : 'Butchery', color: s.department == 'GROCERY' ? AppColors.grocery : AppColors.butchery),
           Text(s.locationName),
@@ -353,10 +360,10 @@ class _TillsScreenState extends State<TillsScreen> {
     return ListView.separated(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      itemCount: _visibleSessions.length,
+      itemCount: _visibleOpenSessions.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (_, i) {
-        final s = _visibleSessions[i];
+        final s = _visibleOpenSessions[i];
         final deptColor = s.department == 'GROCERY' ? AppColors.grocery : AppColors.butchery;
         return Card(
           child: Padding(
@@ -427,7 +434,7 @@ class _TillsScreenState extends State<TillsScreen> {
               ),
             IconButton(
               tooltip: 'Delete cashier', color: AppColors.error,
-              onPressed: c.onDuty ? null : () => _deleteCashier(c),
+              onPressed: () => _deleteCashier(c),
               icon: const Icon(Icons.delete_outline, size: 19),
             ),
           ],
@@ -476,7 +483,7 @@ class _TillsScreenState extends State<TillsScreen> {
                   ),
                 IconButton(
                   tooltip: 'Delete cashier', color: AppColors.error,
-                  onPressed: c.onDuty ? null : () => _deleteCashier(c),
+                  onPressed: () => _deleteCashier(c),
                   icon: const Icon(Icons.delete_outline),
                 ),
               ],

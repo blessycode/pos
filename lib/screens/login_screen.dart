@@ -27,8 +27,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   bool get _isOperatorId {
-    final v = _identifier.text.trim();
-    return RegExp(r'^[A-Za-z0-9]+-[A-Za-z0-9]+').hasMatch(v);
+    return RegExp(r'^\d{4,8}$').hasMatch(_password.text);
   }
 
   Future<void> _login() async {
@@ -313,6 +312,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             key: const Key('passwordField'),
                             controller: _password,
                             obscureText: _obscure,
+                            onChanged: (_) => setState(() {}),
                             textInputAction: TextInputAction.done,
                             onFieldSubmitted: (_) => _login(),
                             keyboardType: _isOperatorId ? TextInputType.number : TextInputType.text,

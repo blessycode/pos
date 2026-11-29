@@ -64,6 +64,15 @@ class UserSerializer(serializers.ModelSerializer):
             pin = attrs.get('pin', '')
             if pin and (not pin.isdigit() or not 4 <= len(pin) <= 8):
                 raise serializers.ValidationError({'pin': 'Cashier PIN must contain 4 to 8 digits.'})
+        if self.instance is not None and attrs.get('is_active') is False:
+            from apps.cash_sessions.models import CashSession, CashSessionStatus
+            if CashSession.objects.filter(
+                operator=self.instance,
+                status=CashSessionStatus.OPEN,
+            ).exists():
+                raise serializers.ValidationError({
+                    'is_active': 'Close this cashier\'s open shift before deleting the account.'
+                })
         return attrs
 
     def create(self, validated_data):

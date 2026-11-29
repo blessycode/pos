@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'dummy_data.dart';
 import 'offline_store.dart';
 
@@ -28,27 +29,31 @@ class ApiService {
   String? _refreshToken;
 
   Future<AppUser> login(String identifier, String secret) async {
-    final operator = RegExp(r'^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+$').hasMatch(identifier);
+    // Admin passwords are at least 10 characters; a 4-8 digit secret is a
+    // cashier PIN. Operator IDs do not need a hyphen.
+    final operator = RegExp(r'^\d{4,8}$').hasMatch(secret);
     final endpoint = operator ? '/auth/pin-login/' : '/auth/token/';
     final payload = operator
         ? {'operator_id': identifier, 'pin': secret}
         : {'username': identifier, 'password': secret};
+    if (operator) {
+      final connections = await Connectivity().checkConnectivity();
+      if (connections.contains(ConnectivityResult.none)) {
+        return _loginCachedCashier(identifier, secret);
+      }
+    }
     Map<String, dynamic> data;
     try {
-      data = await _send('POST', endpoint, body: payload, authenticated: false) as Map<String, dynamic>;
+      data = await _send(
+        'POST',
+        endpoint,
+        body: payload,
+        authenticated: false,
+        timeout: const Duration(seconds: 4),
+      ) as Map<String, dynamic>;
     } on ApiException catch (error) {
       if (error.statusCode == 0 && operator) {
-        final cached = await OfflineStore.instance.authenticate(identifier, secret);
-        if (cached != null) {
-          DummyData.currentUser = cached;
-          if (cached.department != null && cached.locationId != null) {
-            DummyData.locationIds[cached.department!.toUpperCase()] = cached.locationId!;
-          }
-          await _cacheUser(cached);
-          await OfflineStore.instance.loadProducts();
-          return cached;
-        }
-        throw const ApiException('Offline login failed. Check the Operator ID/PIN, or connect once to refresh this till.');
+        return _loginCachedCashier(identifier, secret);
       }
       rethrow;
     }
@@ -62,6 +67,10 @@ class ApiService {
       _storage.write(key: _refreshKey, value: _refreshToken),
     ]);
     final user = await loadCurrentUser();
+    // Cache authentication data first. A failure in reports, customers, or any
+    // other dashboard request must not prevent future offline sign-in.
+    await refreshOfflineCache();
+    await OfflineStore.instance.loadProducts();
     try {
       await refreshBusinessData();
       final sync = await syncPendingSales();
@@ -73,12 +82,35 @@ class ApiService {
     return user;
   }
 
+  Future<AppUser> _loginCachedCashier(String identifier, String pin) async {
+    final cached = await OfflineStore.instance.authenticate(identifier, pin);
+    if (cached == null) {
+      final hasCache = await OfflineStore.instance.hasCashierCache();
+      throw ApiException(
+        hasCache
+            ? 'Offline login failed. The Operator ID or PIN does not match the cached cashier account.'
+            : 'This till has no offline cashier cache yet. Connect to the internet and complete one successful cashier login.',
+      );
+    }
+    DummyData.currentUser = cached;
+    if (cached.department != null && cached.locationId != null) {
+      DummyData.locationIds[cached.department!.toUpperCase()] = cached.locationId!;
+    }
+    await _cacheUser(cached);
+    await OfflineStore.instance.loadProducts();
+    return cached;
+  }
+
   Future<bool> restoreSession() async {
     _accessToken = await _storage.read(key: _accessKey);
     _refreshToken = await _storage.read(key: _refreshKey);
     if (_accessToken == null) return false;
     try {
       await loadCurrentUser();
+      try {
+        await refreshOfflineCache();
+        await OfflineStore.instance.loadProducts();
+      } catch (_) {}
       try { await refreshBusinessData(); } catch (_) {}
       return true;
     } on ApiException catch (error) {
@@ -331,13 +363,15 @@ class ApiService {
       'phone': phone.trim(), 'role': 'CASHIER', 'operator_id': operatorId.trim(),
       'password': password, 'pin': pin, 'default_location': locationId, 'is_active': true,
     });
-    await refreshBusinessData();
+    try { await refreshTillData(); } catch (_) {}
   }
 
   Future<void> deleteCashier(String id) async {
     // Preserve historical sales and shifts while removing sign-in access.
     await _send('PATCH', '/users/$id/', body: {'is_active': false});
-    await refreshBusinessData();
+    DummyData.cashiers.removeWhere((cashier) => cashier.id == id);
+    try { await refreshTillData(); } catch (_) {}
+    try { await refreshOfflineCache(); } catch (_) {}
   }
 
   Future<void> changeCashierCredentials({
@@ -350,8 +384,8 @@ class ApiService {
     if (pin != null && pin.isNotEmpty) body['pin'] = pin;
     if (body.isEmpty) throw const ApiException('Enter a new password or POS PIN.');
     await _send('PATCH', '/users/$id/', body: body);
-    await refreshBusinessData();
-    await refreshOfflineCache();
+    try { await refreshTillData(); } catch (_) {}
+    try { await refreshOfflineCache(); } catch (_) {}
   }
 
   Future<void> changeAdminPassword({
@@ -401,14 +435,63 @@ class ApiService {
       'location_id': locationId, 'till_number': tillNumber, 'opening_float': openingFloat,
       'operator_id': cashier.id,
     });
-    await refreshBusinessData();
+    try { await refreshTillData(); } catch (_) {}
   }
 
   Future<void> closeCashSession(CashSession session, double closingCash, String notes) async {
     await _send('POST', '/cash-sessions/close/', body: {
       'session_id': session.id, 'closing_cash': closingCash, 'notes': notes,
     });
-    await refreshBusinessData();
+    DummyData.cashSessions.removeWhere((item) => item.id == session.id);
+    try { await refreshTillData(); } catch (_) {}
+  }
+
+  Future<void> refreshTillData() async {
+    final results = await Future.wait([
+      _all('/locations/?is_active=true'),
+      _all('/cash-sessions/'),
+      if (DummyData.currentUser?.role != UserRole.cashier)
+        _all('/users/?role=CASHIER&is_active=true'),
+    ]);
+    final locations = results[0] as List;
+    final locationById = {for (final row in locations) '${row['id']}': row};
+    DummyData.locationIds = {
+      for (final row in locations)
+        if (row['is_active'] != false)
+          '${row['department']}'.toUpperCase(): '${row['id']}',
+    };
+    DummyData.cashSessions = (results[1] as List).map((row) {
+      final location = locationById['${row['location']}'];
+      return CashSession(
+        id: '${row['id']}', tillNumber: '${row['till_number']}',
+        locationName: '${row['location_name']}',
+        department: '${location?['department'] ?? ''}',
+        operatorName: '${row['operator_name']}', operatorId: '${row['operator']}',
+        openedAt: DateTime.tryParse('${row['opened_at']}') ?? DateTime.now(),
+        closedAt: DateTime.tryParse('${row['closed_at']}'),
+        openingFloat: _number(row['opening_float']),
+        cashSales: _number(row['cash_sales']), expectedCash: _number(row['expected_cash']),
+        actualCash: row['closing_cash'] == null ? null : _number(row['closing_cash']),
+        variance: row['variance'] == null ? null : _number(row['variance']),
+        status: '${row['status']}',
+      );
+    }).toList();
+    if (DummyData.currentUser?.role != UserRole.cashier) {
+      final users = results[2] as List;
+      DummyData.cashiers = users.map((row) {
+        final location = locationById[row['default_location']?.toString()];
+        final name = '${row['first_name'] ?? ''} ${row['last_name'] ?? ''}'.trim();
+        final sessions = DummyData.cashSessions.where((s) => s.operatorId == '${row['id']}');
+        final open = sessions.where((s) => s.isOpen);
+        return CashierOperator(
+          id: '${row['id']}', code: '${row['operator_id'] ?? ''}',
+          name: name.isEmpty ? '${row['username']}' : name,
+          phone: '${row['phone'] ?? ''}', department: '${location?['department'] ?? ''}',
+          currentAssignment: open.isEmpty ? null : open.first.tillNumber,
+          totalShifts: sessions.length, onDuty: open.isNotEmpty,
+        );
+      }).toList();
+    }
   }
 
   Future<Map<String, dynamic>> syncNow() async {
@@ -507,7 +590,14 @@ class ApiService {
     }
   }
 
-  Future<dynamic> _send(String method, String path, {Map<String, dynamic>? body, bool authenticated = true, bool absolute = false}) async {
+  Future<dynamic> _send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    bool authenticated = true,
+    bool absolute = false,
+    Duration timeout = const Duration(seconds: 25),
+  }) async {
     final uri = Uri.parse(absolute ? path : '$baseUrl$path');
     final headers = <String, String>{
       'Accept': 'application/json',
@@ -518,10 +608,10 @@ class ApiService {
     try {
       final encoded = jsonEncode(body ?? const {});
       response = switch (method) {
-        'GET' => await http.get(uri, headers: headers).timeout(const Duration(seconds: 25)),
-        'PATCH' => await http.patch(uri, headers: headers, body: encoded).timeout(const Duration(seconds: 25)),
-        'DELETE' => await http.delete(uri, headers: headers).timeout(const Duration(seconds: 25)),
-        _ => await http.post(uri, headers: headers, body: encoded).timeout(const Duration(seconds: 25)),
+        'GET' => await http.get(uri, headers: headers).timeout(timeout),
+        'PATCH' => await http.patch(uri, headers: headers, body: encoded).timeout(timeout),
+        'DELETE' => await http.delete(uri, headers: headers).timeout(timeout),
+        _ => await http.post(uri, headers: headers, body: encoded).timeout(timeout),
       };
     } catch (_) {
       throw const ApiException('Cannot reach the Prime Choice server. Check your internet connection.');

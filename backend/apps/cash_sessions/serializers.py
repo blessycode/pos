@@ -1,5 +1,6 @@
 from decimal import Decimal
 from django.utils import timezone
+from django.db import transaction
 from django.db.models import Sum
 from rest_framework import serializers, viewsets, permissions, status
 from rest_framework.views import APIView
@@ -128,12 +129,19 @@ class CloseSessionView(APIView):
     permission_classes = [permissions.IsAuthenticated]
     serializer_class = CashSessionSerializer
 
+    @transaction.atomic
     def post(self, request, pk=None):
         session_id = pk or request.data.get('session_id')
-        session = CashSession.objects.filter(id=session_id, status=CashSessionStatus.OPEN).first() if session_id else None
-        if not session:
+        session = CashSession.objects.select_for_update().filter(
+            id=session_id,
+            status=CashSessionStatus.OPEN,
+        ).first() if session_id else None
+        if not session and not session_id:
             # Try finding the active session for the user
-            session = CashSession.objects.filter(operator=request.user, status=CashSessionStatus.OPEN).first()
+            session = CashSession.objects.select_for_update().filter(
+                operator=request.user,
+                status=CashSessionStatus.OPEN,
+            ).first()
 
         if not session:
             return Response({"detail": "No active open session found to close."}, status=status.HTTP_404_NOT_FOUND)
@@ -141,6 +149,8 @@ class CloseSessionView(APIView):
             return Response({"detail": "You cannot close another operator's session."}, status=status.HTTP_403_FORBIDDEN)
 
         closing_cash = Decimal(str(request.data.get('closing_cash', '0.00')))
+        if closing_cash < 0:
+            return Response({"detail": "Closing cash cannot be negative."}, status=status.HTTP_400_BAD_REQUEST)
         notes = request.data.get('notes', '')
 
         # Calculate expected cash from sales in this session

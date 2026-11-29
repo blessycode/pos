@@ -19,7 +19,7 @@ class OfflineStore {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       path.join(root, 'primechoice_till.db'),
-      version: 1,
+      version: 2,
       onCreate: (db, _) async {
         await db.execute('''CREATE TABLE cashiers(
           user_id TEXT PRIMARY KEY, username TEXT NOT NULL, name TEXT NOT NULL,
@@ -34,6 +34,17 @@ class OfflineStore {
           uuid TEXT PRIMARY KEY, payload TEXT NOT NULL,
           sync_status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL,
           last_error TEXT)''');
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          final columns = await db.rawQuery('PRAGMA table_info(cashiers)');
+          final names = columns.map((column) => column['name']?.toString()).toSet();
+          if (!names.contains('pin_encoding')) {
+            await db.execute(
+              "ALTER TABLE cashiers ADD COLUMN pin_encoding TEXT NOT NULL DEFAULT 'hex'",
+            );
+          }
+        }
       },
     );
     return _database!;
@@ -91,6 +102,13 @@ class OfflineStore {
       locationId: row['location_id']?.toString(),
       locationName: row['location_name']?.toString(),
     );
+  }
+
+  Future<bool> hasCashierCache() async {
+    final result = await (await database).rawQuery(
+      'SELECT COUNT(*) AS count FROM cashiers WHERE is_active = 1',
+    );
+    return (result.first['count'] as int? ?? 0) > 0;
   }
 
   Future<void> loadProducts() async {
