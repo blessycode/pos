@@ -282,7 +282,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                _isOperatorId ? 'Operator PIN' : 'Password',
+                                'Password or POS PIN',
                                 style: const TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
@@ -322,7 +322,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                 size: 20,
                                 color: AppColors.muted,
                               ),
-                              hintText: _isOperatorId ? 'Enter 4–8 digit PIN' : 'Enter your password',
+                              hintText: 'Admin password or cashier 4–8 digit PIN',
                               suffixIcon: IconButton(
                                 onPressed: () => setState(() => _obscure = !_obscure),
                                 icon: Icon(
