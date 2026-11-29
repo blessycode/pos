@@ -15,6 +15,10 @@ from apps.cash_sessions.models import CashSession, CashSessionStatus
 from apps.inventory.services import adjust_stock
 from apps.inventory.models import MovementType
 from apps.audit.models import AuditLog
+from apps.accounts.models import User
+from apps.products.models import Product
+from apps.inventory.models import Inventory
+from django.utils.dateparse import parse_datetime
 
 class SaleItemSerializer(serializers.ModelSerializer):
     product_name = serializers.ReadOnlyField(source='product.name')
@@ -59,7 +63,7 @@ class SaleSerializer(serializers.ModelSerializer):
             'location_code', 'cashier', 'cashier_name', 'customer', 'customer_name',
             'subtotal_amount', 'discount_amount', 'tax_amount', 'total_amount',
             'amount_paid', 'change_returned', 'status', 'sale_type', 'notes',
-            'items', 'payments', 'created_at'
+            'items', 'payments', 'client_created_at', 'created_at'
         ]
         read_only_fields = ['id', 'receipt_number', 'created_at']
 
@@ -134,6 +138,85 @@ class POSCheckoutView(APIView):
             return Response(serializer.data, status=resp_status)
         except Exception as e:
             return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+
+
+class OfflineBootstrapView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get(self, request):
+        inventory = Inventory.objects.all()
+        if request.user.role == 'CASHIER' and request.user.default_location_id:
+            inventory = inventory.filter(location_id=request.user.default_location_id)
+        stock = {
+            str(row['product_id']): str(row['total'])
+            for row in inventory.values('product_id').annotate(total=Sum('quantity_on_hand'))
+        }
+        products = Product.objects.select_related('category', 'unit').all()
+        cashiers = User.objects.filter(role='CASHIER').select_related('default_location')
+        cashier_cache = []
+        for u in cashiers:
+            legacy = u.pin.split('$') if u.pin.startswith('pbkdf2_sha256$') else []
+            cashier_cache.append({
+                'user_id': str(u.id), 'username': u.username,
+                'name': u.get_full_name() or u.username,
+                'operator_id': u.operator_id,
+                'assigned_department': u.default_location.department if u.default_location else '',
+                'location_id': str(u.default_location_id) if u.default_location_id else None,
+                'location_name': u.default_location.name if u.default_location else '',
+                'is_active': u.is_active,
+                'pin_salt': u.offline_pin_salt or (legacy[2] if len(legacy) == 4 else ''),
+                'pin_hash': u.offline_pin_hash or (legacy[3] if len(legacy) == 4 else ''),
+                'pin_iterations': 120000 if u.offline_pin_hash else (int(legacy[1]) if len(legacy) == 4 else 0),
+                'pin_encoding': 'hex' if u.offline_pin_hash else 'base64',
+            })
+        return Response({
+            'products': [{
+                'id': str(p.id), 'name': p.name, 'sku': p.sku,
+                'barcode': p.barcode, 'plu': p.plu,
+                'category': p.category.name, 'department': p.department,
+                'unit': p.unit.short_code, 'unit_allows_decimals': p.unit.allow_decimals,
+                'retail_price': str(p.retail_price),
+                'wholesale_price': str(p.wholesale_price or p.retail_price),
+                'tax_rate': str(p.tax_rate), 'is_weighed': p.is_weighed,
+                'stock': stock.get(str(p.id), '0'), 'is_active': p.is_active,
+            } for p in products],
+            'cashiers': cashier_cache,
+        })
+
+
+class OfflineSalesSyncView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        accepted, rejected = [], []
+        for payload in request.data.get('sales', []):
+            client_uuid = str(payload.get('uuid', '')).strip()
+            try:
+                if not client_uuid:
+                    raise ValueError('Sale UUID is required.')
+                cashier = User.objects.get(id=payload.get('cashier_id'), role='CASHIER')
+                if request.user.role == 'CASHIER' and cashier.id != request.user.id:
+                    raise ValueError("A cashier cannot sync another cashier's sale.")
+                location = Location.objects.get(id=payload.get('location_id'), is_active=True)
+                if cashier.default_location_id != location.id:
+                    raise ValueError('Cashier is not assigned to this till location.')
+                sale, _ = process_sale_transaction(
+                    cashier=cashier, location=location,
+                    items_data=payload.get('items', []),
+                    payments_data=payload.get('payments', []),
+                    idempotency_key=client_uuid,
+                    customer_name=str(payload.get('customer_name', '')).strip(),
+                    notes='Offline till sale',
+                    discount_amount=payload.get('discount_amount', '0'),
+                    sale_type=payload.get('sale_type', 'RETAIL'),
+                )
+                timestamp = parse_datetime(str(payload.get('timestamp', '')))
+                if timestamp and sale.client_created_at is None:
+                    Sale.objects.filter(pk=sale.pk).update(client_created_at=timestamp)
+                accepted.append(client_uuid)
+            except Exception as exc:
+                rejected.append({'uuid': client_uuid, 'detail': str(exc)})
+        return Response({'accepted': accepted, 'rejected': rejected})
 
 
 class SaleViewSet(viewsets.ReadOnlyModelViewSet):

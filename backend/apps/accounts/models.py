@@ -1,4 +1,6 @@
 import uuid
+import hashlib
+import secrets
 from django.contrib.auth.models import AbstractUser
 from django.contrib.auth.hashers import check_password, is_password_usable, make_password
 from django.db import models
@@ -40,6 +42,8 @@ class User(AbstractUser, UUIDModel, TimeStampedModel):
         default='',
         help_text="Optional POS Quick PIN for teller shifts"
     )
+    offline_pin_salt = models.CharField(max_length=64, blank=True, default='')
+    offline_pin_hash = models.CharField(max_length=64, blank=True, default='')
 
     class Meta:
         ordering = ['username']
@@ -48,6 +52,14 @@ class User(AbstractUser, UUIDModel, TimeStampedModel):
 
     def set_pin(self, raw_pin):
         self.pin = make_password(raw_pin) if raw_pin else ''
+        if raw_pin:
+            self.offline_pin_salt = secrets.token_hex(16)
+            self.offline_pin_hash = hashlib.pbkdf2_hmac(
+                'sha256', raw_pin.encode(), bytes.fromhex(self.offline_pin_salt), 120000
+            ).hex()
+        else:
+            self.offline_pin_salt = ''
+            self.offline_pin_hash = ''
 
     def check_pin(self, raw_pin):
         return bool(self.pin and check_password(raw_pin, self.pin))

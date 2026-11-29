@@ -64,6 +64,7 @@ class StatusPill extends StatelessWidget {
 }
 
 Future<void> showFormDialog(BuildContext context, String title, List<String> fields) => showDialog<void>(context: context, builder: (context) => AlertDialog(
+  scrollable: true,
   title: Text(title, style: const TextStyle(fontWeight: FontWeight.w900)),
   content: SizedBox(width: 480, child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: fields.map((f) => Padding(padding: const EdgeInsets.only(bottom: 12), child: TextField(decoration: InputDecoration(labelText: f)))).toList()))),
   actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')), ElevatedButton(onPressed: () => Navigator.pop(context), child: const Text('Save'))],

@@ -21,6 +21,7 @@ class PaymentMethod(models.TextChoices):
 class Sale(UUIDModel, TimeStampedModel):
     receipt_number = models.CharField(max_length=60, unique=True, db_index=True)
     idempotency_key = models.CharField(max_length=100, unique=True, null=True, blank=True, db_index=True)
+    client_created_at = models.DateTimeField(null=True, blank=True)
     location = models.ForeignKey(
         'locations.Location',
         on_delete=models.PROTECT,

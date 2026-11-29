@@ -47,7 +47,7 @@ from apps.cash_sessions.views import (
 )
 
 # Sales
-from apps.sales.views import POSCheckoutView, SaleViewSet
+from apps.sales.views import POSCheckoutView, SaleViewSet, OfflineBootstrapView, OfflineSalesSyncView
 
 # Expenses
 from apps.expenses.views import ExpenseViewSet
@@ -98,6 +98,8 @@ urlpatterns = [
 
     # POS Operational Endpoints
     path('api/v1/sales/checkout/', POSCheckoutView.as_view(), name='pos_checkout'),
+    path('api/v1/offline/bootstrap/', OfflineBootstrapView.as_view(), name='offline_bootstrap'),
+    path('api/v1/offline/sales-sync/', OfflineSalesSyncView.as_view(), name='offline_sales_sync'),
     path('api/v1/inventory/adjust/', StockAdjustmentView.as_view(), name='inventory_adjust'),
     path('api/v1/cash-sessions/open/', OpenSessionView.as_view(), name='session_open'),
     path('api/v1/cash-sessions/close/', CloseSessionView.as_view(), name='session_close'),

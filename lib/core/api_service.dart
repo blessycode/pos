@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'dummy_data.dart';
+import 'offline_store.dart';
 
 class ApiException implements Exception {
   const ApiException(this.message, [this.statusCode = 0]);
@@ -32,7 +33,25 @@ class ApiService {
     final payload = operator
         ? {'operator_id': identifier, 'pin': secret}
         : {'username': identifier, 'password': secret};
-    final data = await _send('POST', endpoint, body: payload, authenticated: false) as Map<String, dynamic>;
+    Map<String, dynamic> data;
+    try {
+      data = await _send('POST', endpoint, body: payload, authenticated: false) as Map<String, dynamic>;
+    } on ApiException catch (error) {
+      if (error.statusCode == 0 && operator) {
+        final cached = await OfflineStore.instance.authenticate(identifier, secret);
+        if (cached != null) {
+          DummyData.currentUser = cached;
+          if (cached.department != null && cached.locationId != null) {
+            DummyData.locationIds[cached.department!.toUpperCase()] = cached.locationId!;
+          }
+          await _cacheUser(cached);
+          await OfflineStore.instance.loadProducts();
+          return cached;
+        }
+        throw const ApiException('Offline login failed. Check the Operator ID/PIN, or connect once to refresh this till.');
+      }
+      rethrow;
+    }
     _accessToken = data['access']?.toString();
     _refreshToken = data['refresh']?.toString();
     if (_accessToken == null || _refreshToken == null) {
@@ -43,7 +62,14 @@ class ApiService {
       _storage.write(key: _refreshKey, value: _refreshToken),
     ]);
     final user = await loadCurrentUser();
-    try { await refreshBusinessData(); } catch (_) {}
+    try {
+      await refreshBusinessData();
+      final sync = await syncPendingSales();
+      if (sync['pending'] == 0) {
+        await refreshOfflineCache();
+        await OfflineStore.instance.loadProducts();
+      }
+    } catch (_) {}
     return user;
   }
 
@@ -60,6 +86,10 @@ class ApiService {
         final cached = await _loadCachedUser();
         if (cached != null) {
           DummyData.currentUser = cached;
+          if (cached.department != null && cached.locationId != null) {
+            DummyData.locationIds[cached.department!.toUpperCase()] = cached.locationId!;
+          }
+          await OfflineStore.instance.loadProducts();
           return true;
         }
       }
@@ -186,6 +216,11 @@ class ApiService {
     final inventory = results[1] as List;
     final stock = <String, double>{};
     for (final row in inventory) {
+      if (DummyData.currentUser?.isCashier == true &&
+          DummyData.currentUser?.locationId != null &&
+          '${row['location']}' != DummyData.currentUser!.locationId) {
+        continue;
+      }
       stock.update('${row['product']}', (value) => value + _number(row['quantity_on_hand']), ifAbsent: () => _number(row['quantity_on_hand']));
     }
     final locations = results[6] as List;
@@ -261,6 +296,11 @@ class ApiService {
     }
   }
 
+  Future<void> refreshOfflineCache() async {
+    final data = await _send('GET', '/offline/bootstrap/') as Map<String, dynamic>;
+    await OfflineStore.instance.replaceBootstrap(data);
+  }
+
   Future<void> createCashier({
     required String fullName, required String phone, required String department,
     required String operatorId, required String username, required String password,
@@ -331,8 +371,31 @@ class ApiService {
     await refreshBusinessData();
   }
 
-  Future<Map<String, dynamic>> syncNow() async =>
-      (await _send('POST', '/sync/', body: const {})) as Map<String, dynamic>;
+  Future<Map<String, dynamic>> syncNow() async {
+    final result = await syncPendingSales();
+    if (result['pending'] == 0) {
+      await refreshOfflineCache();
+      await OfflineStore.instance.loadProducts();
+    }
+    return result;
+  }
+
+  Future<Map<String, dynamic>> syncPendingSales() async {
+    final pending = await OfflineStore.instance.pendingSales();
+    if (pending.isEmpty) {
+      return {'detail': 'Till is up to date.', 'synced': 0, 'pending': 0};
+    }
+    final result = await _send('POST', '/offline/sales-sync/', body: {'sales': pending}) as Map<String, dynamic>;
+    final accepted = (result['accepted'] as List? ?? const []).map((id) => id.toString()).toList();
+    await OfflineStore.instance.markSynced(accepted);
+    final rejected = result['rejected'] as List? ?? const [];
+    return {
+      'detail': rejected.isEmpty ? 'Offline sales synchronized.' : '${rejected.length} sale(s) need review.',
+      'synced': accepted.length,
+      'pending': rejected.length,
+      'rejected': rejected,
+    };
+  }
 
   Future<String> checkout({
     required String department, required String saleType,
@@ -346,8 +409,9 @@ class ApiService {
       _ => 'CASH_USD',
     };
     final isZwg = method == 'CASH_ZWG';
-    final data = await _send('POST', '/sales/checkout/', body: {
-      'idempotency_key': '${DateTime.now().microsecondsSinceEpoch}-${DummyData.currentUser?.id}',
+    final saleUuid = '${DateTime.now().microsecondsSinceEpoch}-${DummyData.currentUser?.id}';
+    final body = <String, dynamic>{
+      'idempotency_key': saleUuid,
       'location_id': DummyData.locationIds[department.toUpperCase()] ?? DummyData.currentUser?.locationId,
       'customer_id': customerId, 'customer_name': customerName,
       'sale_type': saleType.toUpperCase(), 'discount_amount': discount,
@@ -356,9 +420,51 @@ class ApiService {
         'method': method, 'amount': amount,
         'currency': isZwg ? 'ZWG' : 'USD',
       }],
-    }) as Map<String, dynamic>;
-    await refreshBusinessData();
-    return '${data['id']}';
+    };
+    try {
+      final data = await _send('POST', '/sales/checkout/', body: body) as Map<String, dynamic>;
+      Map<String, dynamic>? sync;
+      try { sync = await syncPendingSales(); } catch (_) {}
+      await refreshBusinessData();
+      if (sync?['pending'] == 0) {
+        try { await refreshOfflineCache(); } catch (_) {}
+      }
+      return '${data['id']}';
+    } on ApiException catch (error) {
+      if (error.statusCode != 0) rethrow;
+      final user = DummyData.currentUser;
+      if (user == null || !user.isCashier || user.locationId == null) {
+        throw const ApiException('Only a cached cashier assigned to this till can complete an offline sale.');
+      }
+      final queued = <String, dynamic>{
+        'cashier_id': user.id, 'location_id': user.locationId,
+        'till_id': department.toLowerCase(), 'customer_name': customerName,
+        'sale_type': saleType.toUpperCase(), 'discount_amount': discount,
+        'items': items, 'payments': body['payments'],
+      };
+      String id;
+      try {
+        id = await OfflineStore.instance.queueSale(queued);
+      } catch (error) {
+        throw ApiException(error.toString().replaceFirst('Bad state: ', ''));
+      }
+      final localItems = items.map((item) {
+        final product = DummyData.products.firstWhere((p) => p.id == item['product_id']);
+        final quantity = _number(item['quantity']);
+        final price = saleType.toUpperCase() == 'WHOLESALE' ? product.wholesalePrice : product.retailPrice;
+        return SaleItem(productId: product.id, productName: product.name, quantity: quantity, unit: product.unit, unitPrice: price, lineTotal: price * quantity);
+      }).toList();
+      final subtotal = localItems.fold<double>(0, (sum, item) => sum + item.lineTotal);
+      DummyData.sales.insert(0, Sale(
+        id: id, receiptNumber: 'OFF-${id.substring(0, 8).toUpperCase()}',
+        dateTime: DateTime.now(), customerName: customerName.isEmpty ? 'Walk-in' : customerName,
+        cashierName: user.fullName.trim().isEmpty ? user.username : user.fullName.trim(),
+        tillNumber: department, saleType: saleType, paymentMethod: paymentMethod,
+        subtotal: subtotal, discount: discount, total: subtotal - discount,
+        department: department, items: localItems, tenderedAmount: amount,
+      ));
+      return id;
+    }
   }
 
   Future<dynamic> _send(String method, String path, {Map<String, dynamic>? body, bool authenticated = true, bool absolute = false}) async {
