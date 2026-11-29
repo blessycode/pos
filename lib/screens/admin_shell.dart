@@ -107,11 +107,61 @@ class _AdminShellState extends State<AdminShell> {
     );
   }
 
-  void _logout() {
+  Future<void> _logout() async {
+    await ApiService.instance.logout();
+    if (!mounted) return;
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(builder: (_) => const LoginScreen()),
     );
+  }
+
+  Future<void> _changeAdminPassword() async {
+    final result = await showFormDialog(
+      context,
+      'Change Administrator Password',
+      ['Current Password', 'New Password', 'Confirm New Password'],
+      description: 'You will be signed out after the password is changed.',
+      saveLabel: 'Change Password',
+    );
+    if (result == null) return;
+    final current = result['Current Password'] ?? '';
+    final password = result['New Password'] ?? '';
+    final confirmation = result['Confirm New Password'] ?? '';
+    if (current.isEmpty) {
+      _showError('Enter your current password.');
+      return;
+    }
+    if (password.length < 10) {
+      _showError('The new password must contain at least 10 characters.');
+      return;
+    }
+    if (password != confirmation) {
+      _showError('The new passwords do not match.');
+      return;
+    }
+    try {
+      await ApiService.instance.changeAdminPassword(
+        currentPassword: current,
+        newPassword: password,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Password changed. Sign in with your new password.'),
+        backgroundColor: AppColors.primary,
+      ));
+      await _logout();
+    } on ApiException catch (error) {
+      _showError(error.message);
+    }
+  }
+
+  void _showError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message),
+      backgroundColor: AppColors.error,
+    ));
   }
 
   Future<void> _syncNow() async {
@@ -504,6 +554,7 @@ class _AdminShellState extends State<AdminShell> {
                       onOpenPos: _openPos,
                       onEditRate: _openExchangeRateSheet,
                       onSync: _syncNow,
+                      onChangePassword: _changeAdminPassword,
                       syncing: _syncing,
                     ),
                   ),
@@ -545,6 +596,7 @@ class _TopBar extends StatelessWidget {
     required this.onOpenPos,
     required this.onEditRate,
     required this.onSync,
+    required this.onChangePassword,
     required this.syncing,
   });
 
@@ -557,6 +609,7 @@ class _TopBar extends StatelessWidget {
   final ValueChanged<String> onOpenPos;
   final VoidCallback onEditRate;
   final VoidCallback onSync;
+  final VoidCallback onChangePassword;
   final bool syncing;
 
   @override
@@ -635,6 +688,12 @@ class _TopBar extends StatelessWidget {
               onPressed: () => onOpenPos('GROCERY'),
               icon: const Icon(Icons.point_of_sale_rounded, color: AppColors.primary),
               tooltip: 'Open POS Till',
+            ),
+          if (DummyData.currentUser.isAdmin)
+            IconButton(
+              onPressed: onChangePassword,
+              icon: const Icon(Icons.password_outlined, color: AppColors.ink),
+              tooltip: 'Change administrator password',
             ),
           if (DummyData.currentUser.isAdmin)
             IconButton(

@@ -855,6 +855,7 @@ Future<Map<String, String>?> showFormDialog(
               lower.contains('float') ||
               lower.contains('level') ||
               lower.contains('pin');
+          final isSecret = lower.contains('password') || lower.contains('pin');
           return Padding(
             padding: const EdgeInsets.only(bottom: 14),
             child: Column(
@@ -864,6 +865,9 @@ Future<Map<String, String>?> showFormDialog(
                 const SizedBox(height: 6),
                 TextField(
                   controller: controllers[f],
+                  obscureText: isSecret,
+                  enableSuggestions: !isSecret,
+                  autocorrect: !isSecret,
                   keyboardType: isNum
                       ? const TextInputType.numberWithOptions(decimal: true)
                       : null,

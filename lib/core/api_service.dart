@@ -307,7 +307,23 @@ class ApiService {
     required String pin,
   }) async {
     final parts = fullName.trim().split(RegExp(r'\s+'));
-    final locationId = DummyData.locationIds[department.toUpperCase()];
+    final departmentCode = department.trim().toUpperCase();
+    var locationId = DummyData.locationIds[departmentCode];
+    if (locationId == null) {
+      final locations = await _all(
+        '/locations/?department=${Uri.encodeQueryComponent(departmentCode)}&is_active=true',
+      );
+      for (final row in locations) {
+        if (row['is_active'] != false) {
+          final code = row['department']?.toString().toUpperCase() ?? '';
+          final id = row['id']?.toString();
+          if (code.isNotEmpty && id != null && id.isNotEmpty) {
+            DummyData.locationIds[code] = id;
+          }
+        }
+      }
+      locationId = DummyData.locationIds[departmentCode];
+    }
     if (locationId == null) throw ApiException('No active $department location exists. Add the location first.');
     await _send('POST', '/users/', body: {
       'username': username.trim(), 'first_name': parts.first,
@@ -322,6 +338,30 @@ class ApiService {
     // Preserve historical sales and shifts while removing sign-in access.
     await _send('PATCH', '/users/$id/', body: {'is_active': false});
     await refreshBusinessData();
+  }
+
+  Future<void> changeCashierCredentials({
+    required String id,
+    String? password,
+    String? pin,
+  }) async {
+    final body = <String, dynamic>{};
+    if (password != null && password.isNotEmpty) body['password'] = password;
+    if (pin != null && pin.isNotEmpty) body['pin'] = pin;
+    if (body.isEmpty) throw const ApiException('Enter a new password or POS PIN.');
+    await _send('PATCH', '/users/$id/', body: body);
+    await refreshBusinessData();
+    await refreshOfflineCache();
+  }
+
+  Future<void> changeAdminPassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    await _send('POST', '/auth/change-password/', body: {
+      'current_password': currentPassword,
+      'new_password': newPassword,
+    });
   }
 
   Future<Uint8List> downloadReceiptPdf(String receiptNumber) =>

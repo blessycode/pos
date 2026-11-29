@@ -9,6 +9,7 @@ from apps.accounts.views import (
     CustomTokenObtainPairView,
     PinLoginView,
     CurrentUserView,
+    ChangeOwnPasswordView,
     UserViewSet
 )
 
@@ -94,6 +95,7 @@ urlpatterns = [
     path('api/v1/auth/token/refresh/', TokenRefreshView.as_view(), name='token_refresh'),
     path('api/v1/auth/pin-login/', PinLoginView.as_view(), name='pin_login'),
     path('api/v1/auth/me/', CurrentUserView.as_view(), name='current_user'),
+    path('api/v1/auth/change-password/', ChangeOwnPasswordView.as_view(), name='change_own_password'),
     path('api/v1/settings/exchange-rate/', ExchangeRateView.as_view(), name='exchange_rate'),
 
     # POS Operational Endpoints

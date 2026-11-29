@@ -10,6 +10,8 @@ from apps.accounts.serializers import (
     UserSerializer
 )
 from apps.core.permissions import IsManagerOrAdmin, IsAdministrator
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 
 User = get_user_model()
 
@@ -87,6 +89,25 @@ class CurrentUserView(APIView):
             'department': location.department,
         } if location else None
         return Response(data)
+
+
+class ChangeOwnPasswordView(APIView):
+    permission_classes = [IsAdministrator]
+
+    def post(self, request):
+        current_password = str(request.data.get('current_password', ''))
+        new_password = str(request.data.get('new_password', ''))
+        if not request.user.check_password(current_password):
+            return Response({'detail': 'The current password is incorrect.'}, status=status.HTTP_400_BAD_REQUEST)
+        if current_password == new_password:
+            return Response({'detail': 'The new password must be different from the current password.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            validate_password(new_password, user=request.user)
+        except ValidationError as error:
+            return Response({'detail': ' '.join(error.messages)}, status=status.HTTP_400_BAD_REQUEST)
+        request.user.set_password(new_password)
+        request.user.save(update_fields=['password', 'updated_at'])
+        return Response({'detail': 'Administrator password changed successfully.'})
 
 
 class UserViewSet(viewsets.ModelViewSet):

@@ -60,6 +60,10 @@ class UserSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({'operator_id': 'An operator ID is required for cashier sign-in.'})
             if not pin or not pin.isdigit() or not 4 <= len(pin) <= 8:
                 raise serializers.ValidationError({'pin': 'Cashier PIN must contain 4 to 8 digits.'})
+        elif 'pin' in attrs:
+            pin = attrs.get('pin', '')
+            if pin and (not pin.isdigit() or not 4 <= len(pin) <= 8):
+                raise serializers.ValidationError({'pin': 'Cashier PIN must contain 4 to 8 digits.'})
         return attrs
 
     def create(self, validated_data):

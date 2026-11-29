@@ -251,6 +251,42 @@ class _TillsScreenState extends State<TillsScreen> {
     }
   }
 
+  Future<void> _changeCredentials(CashierOperator cashier) async {
+    final result = await showFormDialog(
+      context,
+      'Reset ${cashier.name} Credentials',
+      ['New Password', 'New POS PIN (4-8 digits)'],
+      description: 'Leave either field blank if it should remain unchanged.',
+      saveLabel: 'Update Credentials',
+    );
+    if (result == null) return;
+    final password = result['New Password']?.trim() ?? '';
+    final pin = result['New POS PIN (4-8 digits)']?.trim() ?? '';
+    if (password.isEmpty && pin.isEmpty) {
+      _error('Enter a new password or POS PIN.');
+      return;
+    }
+    if (password.isNotEmpty && password.length < 10) {
+      _error('The new password must contain at least 10 characters.');
+      return;
+    }
+    if (pin.isNotEmpty && (!RegExp(r'^\d{4,8}$').hasMatch(pin))) {
+      _error('The POS PIN must contain 4 to 8 digits.');
+      return;
+    }
+    try {
+      await ApiService.instance.changeCashierCredentials(
+        id: cashier.id,
+        password: password,
+        pin: pin,
+      );
+      _success('${cashier.name}\'s credentials were updated.');
+      if (mounted) setState(() {});
+    } on ApiException catch (error) {
+      _error(error.message);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final mobile = MediaQuery.sizeOf(context).width < 720;
@@ -382,6 +418,13 @@ class _TillsScreenState extends State<TillsScreen> {
               onPressed: _openShift,
               child: const Text('Assign', style: TextStyle(fontSize: 11)),
             ),
+            if (DummyData.currentUser?.isAdmin == true)
+              IconButton(
+                tooltip: 'Change password or PIN',
+                color: AppColors.primary,
+                onPressed: () => _changeCredentials(c),
+                icon: const Icon(Icons.password_outlined, size: 19),
+              ),
             IconButton(
               tooltip: 'Delete cashier', color: AppColors.error,
               onPressed: c.onDuty ? null : () => _deleteCashier(c),
@@ -424,6 +467,13 @@ class _TillsScreenState extends State<TillsScreen> {
                   ),
                 ),
                 StatusBadge(c.onDuty ? 'On Duty' : 'Off Duty', color: c.onDuty ? AppColors.success : AppColors.muted),
+                if (DummyData.currentUser?.isAdmin == true)
+                  IconButton(
+                    tooltip: 'Change password or PIN',
+                    color: AppColors.primary,
+                    onPressed: () => _changeCredentials(c),
+                    icon: const Icon(Icons.password_outlined),
+                  ),
                 IconButton(
                   tooltip: 'Delete cashier', color: AppColors.error,
                   onPressed: c.onDuty ? null : () => _deleteCashier(c),
