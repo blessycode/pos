@@ -364,6 +364,16 @@ class ApiService {
     await refreshBusinessData();
   }
 
+  Future<void> changeAdminPassword({
+    required String currentPassword,
+    required String newPassword,
+  }) async {
+    await _send('POST', '/auth/change-password/', body: {
+      'current_password': currentPassword,
+      'new_password': newPassword,
+    });
+  }
+
   Future<Uint8List> downloadReceiptPdf(String receiptNumber) =>
       _download('/exports/receipts/${Uri.encodeComponent(receiptNumber)}/pdf/');
 
