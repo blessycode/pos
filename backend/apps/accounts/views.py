@@ -1,3 +1,6 @@
+import os
+import secrets
+
 from rest_framework import status, viewsets, permissions
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -12,7 +15,9 @@ from apps.accounts.serializers import (
 from apps.core.permissions import IsManagerOrAdmin, IsAdministrator
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.db import connection, transaction
 from django.db.models.deletion import ProtectedError
+from django.apps import apps
 
 User = get_user_model()
 
@@ -109,6 +114,74 @@ class ChangeOwnPasswordView(APIView):
         request.user.set_password(new_password)
         request.user.save(update_fields=['password', 'updated_at'])
         return Response({'detail': 'Administrator password changed successfully.'})
+
+
+class ProductionDataResetView(APIView):
+    """One-time production reset, disabled unless a temporary token is configured."""
+
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        configured = os.environ.get('PRIMECHOICE_PURGE_TOKEN', '')
+        provided = request.headers.get('X-Primechoice-Purge-Token', '')
+        if not configured or not provided or not secrets.compare_digest(configured, provided):
+            return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if request.data.get('confirm') != 'CLEAR_ONLINE_BUSINESS_DATA':
+            return Response({'detail': 'Reset confirmation is invalid.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        user_table = User._meta.db_table
+        system_apps = {'admin', 'auth', 'contenttypes', 'sessions', 'token_blacklist'}
+        tables = {
+            model._meta.db_table
+            for model in apps.get_models(include_auto_created=True)
+            if model is not User
+            and model._meta.app_label not in system_apps
+            and model._meta.db_table != user_table
+        }
+        superuser_ids = list(User.objects.filter(is_superuser=True).values_list('id', flat=True))
+        if not superuser_ids:
+            return Response(
+                {'detail': 'Reset refused because the production database has no superuser.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                quoted = ', '.join(connection.ops.quote_name(table) for table in sorted(tables))
+                if connection.vendor == 'postgresql':
+                    cursor.execute(f'TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE')
+                else:
+                    cursor.execute('PRAGMA foreign_keys = OFF')
+                    for table in sorted(tables):
+                        cursor.execute(f'DELETE FROM {connection.ops.quote_name(table)}')
+                    cursor.execute('PRAGMA foreign_keys = ON')
+            User.objects.filter(is_superuser=False).delete()
+
+            Location = apps.get_model('locations', 'Location')
+            for department, name, code in (
+                ('GROCERY', 'Grocery Till', 'GROCERY-TILL'),
+                ('BUTCHERY', 'Butchery Till', 'BUTCHERY-TILL'),
+            ):
+                Location.objects.create(
+                    name=name,
+                    code=code,
+                    department=department,
+                    location_type='OUTLET',
+                    is_active=True,
+                )
+
+        remaining_business_rows = sum(
+            model.objects.count()
+            for model in apps.get_models()
+            if model is not User and model._meta.app_label not in system_apps
+        )
+        return Response({
+            'detail': 'Online business data was cleared successfully.',
+            'superusers_remaining': User.objects.filter(is_superuser=True).count(),
+            'other_users_remaining': User.objects.filter(is_superuser=False).count(),
+            'required_locations_remaining': 2,
+            'business_rows_remaining': remaining_business_rows,
+        })
 
 
 class UserViewSet(viewsets.ModelViewSet):
