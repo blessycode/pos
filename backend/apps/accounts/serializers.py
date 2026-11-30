@@ -47,9 +47,10 @@ class UserSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'username', 'first_name', 'last_name', 'email',
             'role', 'operator_id', 'phone', 'default_location',
-            'default_location_name', 'default_location_code', 'is_active', 'created_at', 'password', 'pin'
+            'default_location_name', 'default_location_code', 'is_active',
+            'created_at', 'password', 'pin', 'is_superuser', 'is_staff'
         ]
-        read_only_fields = ['id', 'created_at']
+        read_only_fields = ['id', 'created_at', 'is_superuser', 'is_staff']
 
     def validate(self, attrs):
         role = attrs.get('role', getattr(self.instance, 'role', 'CASHIER'))

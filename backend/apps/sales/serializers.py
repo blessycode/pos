@@ -152,7 +152,9 @@ class OfflineBootstrapView(APIView):
             for row in inventory.values('product_id').annotate(total=Sum('quantity_on_hand'))
         }
         products = Product.objects.select_related('category', 'unit').all()
-        cashiers = User.objects.filter(role='CASHIER').select_related('default_location')
+        cashiers = User.objects.filter(
+            role='CASHIER', is_superuser=False, operator_id__isnull=False,
+        ).exclude(operator_id='').select_related('default_location')
         cashier_cache = []
         for u in cashiers:
             legacy = u.pin.split('$') if u.pin.startswith('pbkdf2_sha256$') else []

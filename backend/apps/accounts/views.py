@@ -89,6 +89,8 @@ class CurrentUserView(APIView):
     def get(self, request):
         serializer = UserSerializer(request.user)
         data = serializer.data
+        if request.user.is_superuser:
+            data['role'] = 'ADMINISTRATOR'
         location = request.user.default_location
         data['default_location'] = {
             'id': str(location.id), 'code': location.code, 'name': location.name,

@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'dummy_data.dart';
+import 'offline_store.dart';
 
 class ApiException implements Exception {
   const ApiException(this.message, [this.statusCode = 0]);
@@ -27,12 +29,28 @@ class ApiService {
   String? _refreshToken;
 
   Future<AppUser> login(String identifier, String secret) async {
-    final operator = RegExp(r'^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+$').hasMatch(identifier);
+    // Cashiers use a 4-8 digit PIN; management uses a full password.
+    final operator = RegExp(r'^\d{4,8}$').hasMatch(secret);
     final endpoint = operator ? '/auth/pin-login/' : '/auth/token/';
     final payload = operator
         ? {'operator_id': identifier, 'pin': secret}
         : {'username': identifier, 'password': secret};
-    final data = await _send('POST', endpoint, body: payload, authenticated: false) as Map<String, dynamic>;
+    final connections = await Connectivity().checkConnectivity();
+    if (operator && connections.contains(ConnectivityResult.none)) {
+      return _loginCachedCashier(identifier, secret);
+    }
+    Map<String, dynamic> data;
+    try {
+      data = await _send(
+        'POST', endpoint, body: payload, authenticated: false,
+        timeout: const Duration(seconds: 5),
+      ) as Map<String, dynamic>;
+    } on ApiException catch (error) {
+      if (operator && error.statusCode == 0) {
+        return _loginCachedCashier(identifier, secret);
+      }
+      rethrow;
+    }
     _accessToken = data['access']?.toString();
     _refreshToken = data['refresh']?.toString();
     if (_accessToken == null || _refreshToken == null) {
@@ -43,8 +61,35 @@ class ApiService {
       _storage.write(key: _refreshKey, value: _refreshToken),
     ]);
     final user = await loadCurrentUser();
+    if (user.isCashier) {
+      await refreshOfflineCache();
+      await OfflineStore.instance.loadProducts();
+    }
     try { await refreshBusinessData(); } catch (_) {}
+    if (user.isCashier) {
+      try {
+        final sync = await syncPendingSales();
+        if (sync['pending'] == 0) await refreshOfflineCache();
+      } catch (_) {}
+    }
     return user;
+  }
+
+  Future<AppUser> _loginCachedCashier(String identifier, String pin) async {
+    final cached = await OfflineStore.instance.authenticate(identifier, pin);
+    if (cached == null) {
+      final hasCache = await OfflineStore.instance.hasCashierCache();
+      throw ApiException(hasCache
+          ? 'Offline login failed. Check the Operator ID and PIN.'
+          : 'This till has no offline cache. Connect once and sign in as the cashier first.');
+    }
+    DummyData.currentUser = cached;
+    if (cached.department != null && cached.locationId != null) {
+      DummyData.locationIds[cached.department!.toUpperCase()] = cached.locationId!;
+    }
+    await _cacheUser(cached);
+    await OfflineStore.instance.loadProducts();
+    return cached;
   }
 
   Future<bool> restoreSession() async {
@@ -53,13 +98,21 @@ class ApiService {
     if (_accessToken == null) return false;
     try {
       await loadCurrentUser();
+      if (DummyData.currentUser.isCashier) {
+        try { await refreshOfflineCache(); } catch (_) {}
+        await OfflineStore.instance.loadProducts();
+      }
       try { await refreshBusinessData(); } catch (_) {}
       return true;
     } on ApiException catch (error) {
       if (error.statusCode == 0) {
         final cached = await _loadCachedUser();
-        if (cached != null) {
+          if (cached != null && cached.isCashier) {
           DummyData.currentUser = cached;
+            if (cached.department != null && cached.locationId != null) {
+              DummyData.locationIds[cached.department!.toUpperCase()] = cached.locationId!;
+            }
+            await OfflineStore.instance.loadProducts();
           return true;
         }
       }
@@ -74,7 +127,9 @@ class ApiService {
   Future<AppUser> loadCurrentUser() async {
     final data = await _send('GET', '/auth/me/') as Map<String, dynamic>;
     final location = data['default_location'] as Map<String, dynamic>?;
-    final roleName = data['role']?.toString() ?? 'CASHIER';
+    final roleName = data['is_superuser'] == true
+        ? 'ADMINISTRATOR'
+        : data['role']?.toString() ?? 'CASHIER';
     final role = switch (roleName) {
       'ADMINISTRATOR' => UserRole.administrator,
       'MANAGER' || 'MANAGEMENT' => UserRole.manager,
@@ -279,6 +334,11 @@ class ApiService {
     await refreshBusinessData();
   }
 
+  Future<void> refreshOfflineCache() async {
+    final data = await _send('GET', '/offline/bootstrap/') as Map<String, dynamic>;
+    await OfflineStore.instance.replaceBootstrap(data);
+  }
+
   Future<void> updateCashier({
     required String id,
     required String fullName,
@@ -468,8 +528,36 @@ class ApiService {
     await refreshBusinessData();
   }
 
-  Future<Map<String, dynamic>> syncNow() async =>
-      (await _send('POST', '/sync/', body: const {})) as Map<String, dynamic>;
+  Future<Map<String, dynamic>> syncNow() async {
+    final result = await syncPendingSales();
+    if (result['pending'] == 0) {
+      await refreshOfflineCache();
+      await OfflineStore.instance.loadProducts();
+    }
+    return result;
+  }
+
+  Future<Map<String, dynamic>> syncPendingSales() async {
+    final pending = await OfflineStore.instance.pendingSales();
+    if (pending.isEmpty) {
+      return {'detail': 'Till is up to date.', 'synced': 0, 'pending': 0};
+    }
+    final result = await _send(
+      'POST', '/offline/sales-sync/', body: {'sales': pending},
+    ) as Map<String, dynamic>;
+    final accepted = (result['accepted'] as List? ?? const [])
+        .map((id) => id.toString()).toList();
+    await OfflineStore.instance.markSynced(accepted);
+    final rejected = result['rejected'] as List? ?? const [];
+    return {
+      'detail': rejected.isEmpty
+          ? 'Offline sales synchronized.'
+          : '${rejected.length} sale(s) need review.',
+      'synced': accepted.length,
+      'pending': rejected.length,
+      'rejected': rejected,
+    };
+  }
 
   Future<String> checkout({
     required String department, required String saleType,
@@ -483,8 +571,9 @@ class ApiService {
       _ => 'CASH_USD',
     };
     final isZwg = method == 'CASH_ZWG';
-    final data = await _send('POST', '/sales/checkout/', body: {
-      'idempotency_key': '${DateTime.now().microsecondsSinceEpoch}-${DummyData.currentUser.id}',
+    final saleUuid = '${DateTime.now().microsecondsSinceEpoch}-${DummyData.currentUser.id}';
+    final body = <String, dynamic>{
+      'idempotency_key': saleUuid,
       'location_id': DummyData.locationIds[department.toUpperCase()] ?? DummyData.currentUser.locationId,
       'customer_id': customerId, 'customer_name': customerName,
       'sale_type': saleType.toUpperCase(), 'discount_amount': discount,
@@ -493,12 +582,78 @@ class ApiService {
         'method': method, 'amount': amount,
         'currency': isZwg ? 'ZWG' : 'USD',
       }],
-    }) as Map<String, dynamic>;
-    await refreshBusinessData();
-    return '${data['id']}';
+    };
+    try {
+      final data = await _send('POST', '/sales/checkout/', body: body)
+          as Map<String, dynamic>;
+      await refreshBusinessData();
+      try {
+        final sync = await syncPendingSales();
+        if (sync['pending'] == 0) await refreshOfflineCache();
+      } catch (_) {}
+      return '${data['id']}';
+    } on ApiException catch (error) {
+      if (error.statusCode != 0) rethrow;
+      final user = DummyData.currentUser;
+      if (!user.isCashier || user.locationId == null) {
+        throw const ApiException('Only a cached cashier assigned to this till can complete an offline sale.');
+      }
+      final queued = <String, dynamic>{
+        'cashier_id': user.id,
+        'location_id': user.locationId,
+        'till_id': department.toLowerCase(),
+        'customer_name': customerName,
+        'sale_type': saleType.toUpperCase(),
+        'discount_amount': discount,
+        'items': items,
+        'payments': body['payments'],
+      };
+      String id;
+      try {
+        id = await OfflineStore.instance.queueSale(queued);
+      } catch (queueError) {
+        throw ApiException(queueError.toString().replaceFirst('Bad state: ', ''));
+      }
+      final localItems = items.map((item) {
+        final product = DummyData.products.firstWhere((p) => p.id == item['product_id']);
+        final quantity = _number(item['quantity']);
+        final price = saleType.toUpperCase() == 'WHOLESALE'
+            ? product.wholesalePrice : product.retailPrice;
+        return SaleItem(
+          productId: product.id, productName: product.name,
+          quantity: quantity, unit: product.unit,
+          unitPrice: price, lineTotal: price * quantity,
+        );
+      }).toList();
+      final subtotal = localItems.fold<double>(0, (sum, item) => sum + item.lineTotal);
+      DummyData.sales.insert(0, Sale(
+        id: id,
+        receiptNumber: 'OFF-${id.substring(0, 8).toUpperCase()}',
+        dateTime: DateTime.now(),
+        customerName: customerName.isEmpty ? 'Walk-in' : customerName,
+        cashierName: user.fullName.trim().isEmpty ? user.username : user.fullName.trim(),
+        tillNumber: department,
+        saleType: saleType,
+        paymentMethod: paymentMethod,
+        subtotal: subtotal,
+        discount: discount,
+        total: subtotal - discount,
+        department: department,
+        items: localItems,
+        tenderedAmount: amount,
+      ));
+      return id;
+    }
   }
 
-  Future<dynamic> _send(String method, String path, {Map<String, dynamic>? body, bool authenticated = true, bool absolute = false}) async {
+  Future<dynamic> _send(
+    String method,
+    String path, {
+    Map<String, dynamic>? body,
+    bool authenticated = true,
+    bool absolute = false,
+    Duration timeout = const Duration(seconds: 25),
+  }) async {
     final uri = Uri.parse(absolute ? path : '$baseUrl$path');
     final headers = <String, String>{
       'Accept': 'application/json',
@@ -509,10 +664,10 @@ class ApiService {
     try {
       final encoded = jsonEncode(body ?? const {});
       response = switch (method) {
-        'GET' => await http.get(uri, headers: headers).timeout(const Duration(seconds: 25)),
-        'PATCH' => await http.patch(uri, headers: headers, body: encoded).timeout(const Duration(seconds: 25)),
-        'DELETE' => await http.delete(uri, headers: headers).timeout(const Duration(seconds: 25)),
-        _ => await http.post(uri, headers: headers, body: encoded).timeout(const Duration(seconds: 25)),
+        'GET' => await http.get(uri, headers: headers).timeout(timeout),
+        'PATCH' => await http.patch(uri, headers: headers, body: encoded).timeout(timeout),
+        'DELETE' => await http.delete(uri, headers: headers).timeout(timeout),
+        _ => await http.post(uri, headers: headers, body: encoded).timeout(timeout),
       };
     } catch (_) {
       throw const ApiException('Cannot reach the Prime Choice server. Check your internet connection.');
