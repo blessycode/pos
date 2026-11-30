@@ -48,28 +48,25 @@ class _TillsScreenState extends State<TillsScreen> {
 
   List<CashierOperator> get _visibleCashiers {
     final user = DummyData.currentUser;
-    if (user?.role == UserRole.cashier) {
-      return DummyData.cashiers.where((c) => c.id == user!.id).toList();
+    if (user.role == UserRole.cashier) {
+      return DummyData.cashiers.where((c) => c.id == user.id).toList();
     }
-    if (user?.role == UserRole.manager && user?.department != null) {
-      return DummyData.cashiers.where((c) => c.department == user!.department).toList();
+    if (user.role == UserRole.manager && user.department != null) {
+      return DummyData.cashiers.where((c) => c.department == user.department).toList();
     }
     return DummyData.cashiers;
   }
 
   List<CashSession> get _visibleSessions {
     final user = DummyData.currentUser;
-    if (user?.role == UserRole.cashier) {
-      return DummyData.cashSessions.where((s) => s.operatorId == user!.id).toList();
+    if (user.role == UserRole.cashier) {
+      return DummyData.cashSessions.where((s) => s.operatorId == user.id).toList();
     }
-    if (user?.role == UserRole.manager && user?.department != null) {
-      return DummyData.cashSessions.where((s) => s.department == user!.department).toList();
+    if (user.role == UserRole.manager && user.department != null) {
+      return DummyData.cashSessions.where((s) => s.department == user.department).toList();
     }
     return DummyData.cashSessions;
   }
-
-  List<CashSession> get _visibleOpenSessions =>
-      _visibleSessions.where((session) => session.isOpen).toList();
 
   void _success(String message) {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), backgroundColor: AppColors.primary));
@@ -150,10 +147,6 @@ class _TillsScreenState extends State<TillsScreen> {
           );
 
           void confirm() async {
-            if (countedController.text.trim().isEmpty || counted < 0) {
-              _error('Enter a valid cash count of zero or more.');
-              return;
-            }
             try {
               await ApiService.instance.closeCashSession(s, counted, notesController.text.trim());
               if (!ctx.mounted) return;
@@ -258,42 +251,6 @@ class _TillsScreenState extends State<TillsScreen> {
     }
   }
 
-  Future<void> _changeCredentials(CashierOperator cashier) async {
-    final result = await showFormDialog(
-      context,
-      'Reset ${cashier.name} Credentials',
-      ['New Password', 'New POS PIN (4-8 digits)'],
-      description: 'Leave either field blank if it should remain unchanged.',
-      saveLabel: 'Update Credentials',
-    );
-    if (result == null) return;
-    final password = result['New Password']?.trim() ?? '';
-    final pin = result['New POS PIN (4-8 digits)']?.trim() ?? '';
-    if (password.isEmpty && pin.isEmpty) {
-      _error('Enter a new password or POS PIN.');
-      return;
-    }
-    if (password.isNotEmpty && password.length < 10) {
-      _error('The new password must contain at least 10 characters.');
-      return;
-    }
-    if (pin.isNotEmpty && (!RegExp(r'^\d{4,8}$').hasMatch(pin))) {
-      _error('The POS PIN must contain 4 to 8 digits.');
-      return;
-    }
-    try {
-      await ApiService.instance.changeCashierCredentials(
-        id: cashier.id,
-        password: password,
-        pin: pin,
-      );
-      _success('${cashier.name}\'s credentials were updated.');
-      if (mounted) setState(() {});
-    } on ApiException catch (error) {
-      _error(error.message);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final mobile = MediaQuery.sizeOf(context).width < 720;
@@ -311,8 +268,8 @@ class _TillsScreenState extends State<TillsScreen> {
             mobileColumns: 2,
             desktopColumns: 4,
             cards: [
-              KpiCard(label: 'Active tills', value: '${_visibleOpenSessions.length}', icon: Icons.point_of_sale_outlined, color: AppColors.primary),
-              KpiCard(label: 'Open shifts', value: '${_visibleOpenSessions.length}', icon: Icons.lock_open_outlined, color: AppColors.success),
+              KpiCard(label: 'Active tills', value: '${_visibleSessions.length}', icon: Icons.point_of_sale_outlined, color: AppColors.primary),
+              KpiCard(label: 'Open shifts', value: '${_visibleSessions.where((s) => s.isOpen).length}', icon: Icons.lock_open_outlined, color: AppColors.success),
               KpiCard(label: 'Cashiers on duty', value: '${_visibleCashiers.where((c) => c.onDuty).length}', icon: Icons.badge_outlined, color: AppColors.info),
               KpiCard(label: 'Cashiers', value: '${_visibleCashiers.length}', icon: Icons.people_outline, color: AppColors.warning),
             ],
@@ -338,7 +295,7 @@ class _TillsScreenState extends State<TillsScreen> {
     if (!mobile) {
       return DataPanel(
         columns: const ['Till', 'Dept', 'Location', 'Operator', 'Opened', 'Float', 'Cash Sales', 'Expected', 'Status', 'Action'],
-        rows: _visibleOpenSessions.map((s) => [
+        rows: _visibleSessions.map((s) => [
           Text(s.tillNumber, style: const TextStyle(fontWeight: FontWeight.w700)),
           StatusBadge(s.department == 'GROCERY' ? 'Grocery' : 'Butchery', color: s.department == 'GROCERY' ? AppColors.grocery : AppColors.butchery),
           Text(s.locationName),
@@ -360,10 +317,10 @@ class _TillsScreenState extends State<TillsScreen> {
     return ListView.separated(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      itemCount: _visibleOpenSessions.length,
+      itemCount: _visibleSessions.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),
       itemBuilder: (_, i) {
-        final s = _visibleOpenSessions[i];
+        final s = _visibleSessions[i];
         final deptColor = s.department == 'GROCERY' ? AppColors.grocery : AppColors.butchery;
         return Card(
           child: Padding(
@@ -425,16 +382,9 @@ class _TillsScreenState extends State<TillsScreen> {
               onPressed: _openShift,
               child: const Text('Assign', style: TextStyle(fontSize: 11)),
             ),
-            if (DummyData.currentUser?.isAdmin == true)
-              IconButton(
-                tooltip: 'Change password or PIN',
-                color: AppColors.primary,
-                onPressed: () => _changeCredentials(c),
-                icon: const Icon(Icons.password_outlined, size: 19),
-              ),
             IconButton(
               tooltip: 'Delete cashier', color: AppColors.error,
-              onPressed: () => _deleteCashier(c),
+              onPressed: c.onDuty ? null : () => _deleteCashier(c),
               icon: const Icon(Icons.delete_outline, size: 19),
             ),
           ],
@@ -474,16 +424,9 @@ class _TillsScreenState extends State<TillsScreen> {
                   ),
                 ),
                 StatusBadge(c.onDuty ? 'On Duty' : 'Off Duty', color: c.onDuty ? AppColors.success : AppColors.muted),
-                if (DummyData.currentUser?.isAdmin == true)
-                  IconButton(
-                    tooltip: 'Change password or PIN',
-                    color: AppColors.primary,
-                    onPressed: () => _changeCredentials(c),
-                    icon: const Icon(Icons.password_outlined),
-                  ),
                 IconButton(
                   tooltip: 'Delete cashier', color: AppColors.error,
-                  onPressed: () => _deleteCashier(c),
+                  onPressed: c.onDuty ? null : () => _deleteCashier(c),
                   icon: const Icon(Icons.delete_outline),
                 ),
               ],

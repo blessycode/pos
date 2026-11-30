@@ -192,7 +192,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   KpiCard(
                     label: 'Transactions',
                     value: '$_txCount',
-                    trend: '$_period',
+                    trend: _period,
                     icon: Icons.receipt_long_outlined,
                     color: AppColors.info,
                     onTap: () => widget.onNavigate?.call(NavSection.sales),

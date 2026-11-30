@@ -2,9 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'dummy_data.dart';
-import 'offline_store.dart';
 
 class ApiException implements Exception {
   const ApiException(this.message, [this.statusCode = 0]);
@@ -29,34 +27,12 @@ class ApiService {
   String? _refreshToken;
 
   Future<AppUser> login(String identifier, String secret) async {
-    // Admin passwords are at least 10 characters; a 4-8 digit secret is a
-    // cashier PIN. Operator IDs do not need a hyphen.
-    final operator = RegExp(r'^\d{4,8}$').hasMatch(secret);
+    final operator = RegExp(r'^[A-Za-z0-9]+(?:-[A-Za-z0-9]+)+$').hasMatch(identifier);
     final endpoint = operator ? '/auth/pin-login/' : '/auth/token/';
     final payload = operator
         ? {'operator_id': identifier, 'pin': secret}
         : {'username': identifier, 'password': secret};
-    if (operator) {
-      final connections = await Connectivity().checkConnectivity();
-      if (connections.contains(ConnectivityResult.none)) {
-        return _loginCachedCashier(identifier, secret);
-      }
-    }
-    Map<String, dynamic> data;
-    try {
-      data = await _send(
-        'POST',
-        endpoint,
-        body: payload,
-        authenticated: false,
-        timeout: const Duration(seconds: 4),
-      ) as Map<String, dynamic>;
-    } on ApiException catch (error) {
-      if (error.statusCode == 0 && operator) {
-        return _loginCachedCashier(identifier, secret);
-      }
-      rethrow;
-    }
+    final data = await _send('POST', endpoint, body: payload, authenticated: false) as Map<String, dynamic>;
     _accessToken = data['access']?.toString();
     _refreshToken = data['refresh']?.toString();
     if (_accessToken == null || _refreshToken == null) {
@@ -67,38 +43,8 @@ class ApiService {
       _storage.write(key: _refreshKey, value: _refreshToken),
     ]);
     final user = await loadCurrentUser();
-    // Cache authentication data first. A failure in reports, customers, or any
-    // other dashboard request must not prevent future offline sign-in.
-    await refreshOfflineCache();
-    await OfflineStore.instance.loadProducts();
-    try {
-      await refreshBusinessData();
-      final sync = await syncPendingSales();
-      if (sync['pending'] == 0) {
-        await refreshOfflineCache();
-        await OfflineStore.instance.loadProducts();
-      }
-    } catch (_) {}
+    try { await refreshBusinessData(); } catch (_) {}
     return user;
-  }
-
-  Future<AppUser> _loginCachedCashier(String identifier, String pin) async {
-    final cached = await OfflineStore.instance.authenticate(identifier, pin);
-    if (cached == null) {
-      final hasCache = await OfflineStore.instance.hasCashierCache();
-      throw ApiException(
-        hasCache
-            ? 'Offline login failed. The Operator ID or PIN does not match the cached cashier account.'
-            : 'This till has no offline cashier cache yet. Connect to the internet and complete one successful cashier login.',
-      );
-    }
-    DummyData.currentUser = cached;
-    if (cached.department != null && cached.locationId != null) {
-      DummyData.locationIds[cached.department!.toUpperCase()] = cached.locationId!;
-    }
-    await _cacheUser(cached);
-    await OfflineStore.instance.loadProducts();
-    return cached;
   }
 
   Future<bool> restoreSession() async {
@@ -107,10 +53,6 @@ class ApiService {
     if (_accessToken == null) return false;
     try {
       await loadCurrentUser();
-      try {
-        await refreshOfflineCache();
-        await OfflineStore.instance.loadProducts();
-      } catch (_) {}
       try { await refreshBusinessData(); } catch (_) {}
       return true;
     } on ApiException catch (error) {
@@ -118,10 +60,6 @@ class ApiService {
         final cached = await _loadCachedUser();
         if (cached != null) {
           DummyData.currentUser = cached;
-          if (cached.department != null && cached.locationId != null) {
-            DummyData.locationIds[cached.department!.toUpperCase()] = cached.locationId!;
-          }
-          await OfflineStore.instance.loadProducts();
           return true;
         }
       }
@@ -248,11 +186,6 @@ class ApiService {
     final inventory = results[1] as List;
     final stock = <String, double>{};
     for (final row in inventory) {
-      if (DummyData.currentUser?.isCashier == true &&
-          DummyData.currentUser?.locationId != null &&
-          '${row['location']}' != DummyData.currentUser!.locationId) {
-        continue;
-      }
       stock.update('${row['product']}', (value) => value + _number(row['quantity_on_hand']), ifAbsent: () => _number(row['quantity_on_hand']));
     }
     final locations = results[6] as List;
@@ -308,7 +241,7 @@ class ApiService {
     }).toList();
     final rate = results[7] as Map;
     DummyData.exchangeRate = rate['usd_to_zwg'] == null ? null : _number(rate['usd_to_zwg']);
-    if (DummyData.currentUser?.role != UserRole.cashier) {
+    if (DummyData.currentUser.role != UserRole.cashier) {
       final users = await _all('/users/?role=CASHIER&is_active=true');
       DummyData.cashiers = users.map((row) {
         final locationId = row['default_location']?.toString();
@@ -328,34 +261,13 @@ class ApiService {
     }
   }
 
-  Future<void> refreshOfflineCache() async {
-    final data = await _send('GET', '/offline/bootstrap/') as Map<String, dynamic>;
-    await OfflineStore.instance.replaceBootstrap(data);
-  }
-
   Future<void> createCashier({
     required String fullName, required String phone, required String department,
     required String operatorId, required String username, required String password,
     required String pin,
   }) async {
     final parts = fullName.trim().split(RegExp(r'\s+'));
-    final departmentCode = department.trim().toUpperCase();
-    var locationId = DummyData.locationIds[departmentCode];
-    if (locationId == null) {
-      final locations = await _all(
-        '/locations/?department=${Uri.encodeQueryComponent(departmentCode)}&is_active=true',
-      );
-      for (final row in locations) {
-        if (row['is_active'] != false) {
-          final code = row['department']?.toString().toUpperCase() ?? '';
-          final id = row['id']?.toString();
-          if (code.isNotEmpty && id != null && id.isNotEmpty) {
-            DummyData.locationIds[code] = id;
-          }
-        }
-      }
-      locationId = DummyData.locationIds[departmentCode];
-    }
+    final locationId = DummyData.locationIds[department.toUpperCase()];
     if (locationId == null) throw ApiException('No active $department location exists. Add the location first.');
     await _send('POST', '/users/', body: {
       'username': username.trim(), 'first_name': parts.first,
@@ -363,39 +275,93 @@ class ApiService {
       'phone': phone.trim(), 'role': 'CASHIER', 'operator_id': operatorId.trim(),
       'password': password, 'pin': pin, 'default_location': locationId, 'is_active': true,
     });
-    try { await refreshTillData(); } catch (_) {}
+    await refreshBusinessData();
+  }
+
+  Future<void> createProduct({
+    required String name,
+    required String sku,
+    String? barcode,
+    required String categoryName,
+    required String department,
+    required String unitCode,
+    required double costPrice,
+    required double retailPrice,
+    required double wholesalePrice,
+    required double openingStock,
+    required double reorderLevel,
+  }) async {
+    final categories = await _all('/categories/');
+    final units = await _all('/units/');
+    Map? category;
+    for (final row in categories.cast<Map>()) {
+      if (row['name']?.toString().toLowerCase() == categoryName.toLowerCase()) {
+        category = row;
+        break;
+      }
+    }
+    Map? unit;
+    for (final row in units.cast<Map>()) {
+      final requested = unitCode.toLowerCase();
+      if (row['short_code']?.toString().toLowerCase() == requested ||
+          row['name']?.toString().toLowerCase() == requested) {
+        unit = row;
+        break;
+      }
+    }
+    if (category == null) throw ApiException('The selected category is no longer available.');
+    if (unit == null) throw ApiException('The selected unit "$unitCode" is not configured on the server.');
+
+    final created = await _send('POST', '/products/', body: {
+      'name': name.trim(),
+      'sku': sku.trim(),
+      'barcode': barcode?.trim().isEmpty == true ? null : barcode?.trim(),
+      'category': category['id'],
+      'unit': unit['id'],
+      'department': department,
+      'cost_price': costPrice,
+      'retail_price': retailPrice,
+      'wholesale_price': wholesalePrice,
+      'is_weighed': unitCode.toLowerCase() == 'kg',
+      'reorder_threshold': reorderLevel,
+      'is_active': true,
+    }) as Map<String, dynamic>;
+    if (openingStock > 0) {
+      await adjustStock(
+        productId: created['id'].toString(),
+        department: department,
+        quantityDelta: openingStock,
+        reason: 'Opening stock',
+        refresh: false,
+      );
+    }
+    await refreshBusinessData();
+  }
+
+  Future<void> adjustStock({
+    required String productId,
+    required String department,
+    required double quantityDelta,
+    required String reason,
+    bool refresh = true,
+  }) async {
+    final locationId = DummyData.locationIds[department.toUpperCase()];
+    if (locationId == null) {
+      throw ApiException('No active $department location exists. Add the location first.');
+    }
+    await _send('POST', '/inventory/adjust/', body: {
+      'location_id': locationId,
+      'product_id': productId,
+      'quantity_delta': quantityDelta,
+      'reason': reason,
+    });
+    if (refresh) await refreshBusinessData();
   }
 
   Future<void> deleteCashier(String id) async {
     // Preserve historical sales and shifts while removing sign-in access.
     await _send('PATCH', '/users/$id/', body: {'is_active': false});
-    DummyData.cashiers.removeWhere((cashier) => cashier.id == id);
-    try { await refreshTillData(); } catch (_) {}
-    try { await refreshOfflineCache(); } catch (_) {}
-  }
-
-  Future<void> changeCashierCredentials({
-    required String id,
-    String? password,
-    String? pin,
-  }) async {
-    final body = <String, dynamic>{};
-    if (password != null && password.isNotEmpty) body['password'] = password;
-    if (pin != null && pin.isNotEmpty) body['pin'] = pin;
-    if (body.isEmpty) throw const ApiException('Enter a new password or POS PIN.');
-    await _send('PATCH', '/users/$id/', body: body);
-    try { await refreshTillData(); } catch (_) {}
-    try { await refreshOfflineCache(); } catch (_) {}
-  }
-
-  Future<void> changeAdminPassword({
-    required String currentPassword,
-    required String newPassword,
-  }) async {
-    await _send('POST', '/auth/change-password/', body: {
-      'current_password': currentPassword,
-      'new_password': newPassword,
-    });
+    await refreshBusinessData();
   }
 
   Future<Uint8List> downloadReceiptPdf(String receiptNumber) =>
@@ -435,90 +401,18 @@ class ApiService {
       'location_id': locationId, 'till_number': tillNumber, 'opening_float': openingFloat,
       'operator_id': cashier.id,
     });
-    try { await refreshTillData(); } catch (_) {}
+    await refreshBusinessData();
   }
 
   Future<void> closeCashSession(CashSession session, double closingCash, String notes) async {
     await _send('POST', '/cash-sessions/close/', body: {
       'session_id': session.id, 'closing_cash': closingCash, 'notes': notes,
     });
-    DummyData.cashSessions.removeWhere((item) => item.id == session.id);
-    try { await refreshTillData(); } catch (_) {}
+    await refreshBusinessData();
   }
 
-  Future<void> refreshTillData() async {
-    final results = await Future.wait([
-      _all('/locations/?is_active=true'),
-      _all('/cash-sessions/'),
-      if (DummyData.currentUser?.role != UserRole.cashier)
-        _all('/users/?role=CASHIER&is_active=true'),
-    ]);
-    final locations = results[0] as List;
-    final locationById = {for (final row in locations) '${row['id']}': row};
-    DummyData.locationIds = {
-      for (final row in locations)
-        if (row['is_active'] != false)
-          '${row['department']}'.toUpperCase(): '${row['id']}',
-    };
-    DummyData.cashSessions = (results[1] as List).map((row) {
-      final location = locationById['${row['location']}'];
-      return CashSession(
-        id: '${row['id']}', tillNumber: '${row['till_number']}',
-        locationName: '${row['location_name']}',
-        department: '${location?['department'] ?? ''}',
-        operatorName: '${row['operator_name']}', operatorId: '${row['operator']}',
-        openedAt: DateTime.tryParse('${row['opened_at']}') ?? DateTime.now(),
-        closedAt: DateTime.tryParse('${row['closed_at']}'),
-        openingFloat: _number(row['opening_float']),
-        cashSales: _number(row['cash_sales']), expectedCash: _number(row['expected_cash']),
-        actualCash: row['closing_cash'] == null ? null : _number(row['closing_cash']),
-        variance: row['variance'] == null ? null : _number(row['variance']),
-        status: '${row['status']}',
-      );
-    }).toList();
-    if (DummyData.currentUser?.role != UserRole.cashier) {
-      final users = results[2] as List;
-      DummyData.cashiers = users.map((row) {
-        final location = locationById[row['default_location']?.toString()];
-        final name = '${row['first_name'] ?? ''} ${row['last_name'] ?? ''}'.trim();
-        final sessions = DummyData.cashSessions.where((s) => s.operatorId == '${row['id']}');
-        final open = sessions.where((s) => s.isOpen);
-        return CashierOperator(
-          id: '${row['id']}', code: '${row['operator_id'] ?? ''}',
-          name: name.isEmpty ? '${row['username']}' : name,
-          phone: '${row['phone'] ?? ''}', department: '${location?['department'] ?? ''}',
-          currentAssignment: open.isEmpty ? null : open.first.tillNumber,
-          totalShifts: sessions.length, onDuty: open.isNotEmpty,
-        );
-      }).toList();
-    }
-  }
-
-  Future<Map<String, dynamic>> syncNow() async {
-    final result = await syncPendingSales();
-    if (result['pending'] == 0) {
-      await refreshOfflineCache();
-      await OfflineStore.instance.loadProducts();
-    }
-    return result;
-  }
-
-  Future<Map<String, dynamic>> syncPendingSales() async {
-    final pending = await OfflineStore.instance.pendingSales();
-    if (pending.isEmpty) {
-      return {'detail': 'Till is up to date.', 'synced': 0, 'pending': 0};
-    }
-    final result = await _send('POST', '/offline/sales-sync/', body: {'sales': pending}) as Map<String, dynamic>;
-    final accepted = (result['accepted'] as List? ?? const []).map((id) => id.toString()).toList();
-    await OfflineStore.instance.markSynced(accepted);
-    final rejected = result['rejected'] as List? ?? const [];
-    return {
-      'detail': rejected.isEmpty ? 'Offline sales synchronized.' : '${rejected.length} sale(s) need review.',
-      'synced': accepted.length,
-      'pending': rejected.length,
-      'rejected': rejected,
-    };
-  }
+  Future<Map<String, dynamic>> syncNow() async =>
+      (await _send('POST', '/sync/', body: const {})) as Map<String, dynamic>;
 
   Future<String> checkout({
     required String department, required String saleType,
@@ -532,10 +426,9 @@ class ApiService {
       _ => 'CASH_USD',
     };
     final isZwg = method == 'CASH_ZWG';
-    final saleUuid = '${DateTime.now().microsecondsSinceEpoch}-${DummyData.currentUser?.id}';
-    final body = <String, dynamic>{
-      'idempotency_key': saleUuid,
-      'location_id': DummyData.locationIds[department.toUpperCase()] ?? DummyData.currentUser?.locationId,
+    final data = await _send('POST', '/sales/checkout/', body: {
+      'idempotency_key': '${DateTime.now().microsecondsSinceEpoch}-${DummyData.currentUser.id}',
+      'location_id': DummyData.locationIds[department.toUpperCase()] ?? DummyData.currentUser.locationId,
       'customer_id': customerId, 'customer_name': customerName,
       'sale_type': saleType.toUpperCase(), 'discount_amount': discount,
       'items': items,
@@ -543,61 +436,12 @@ class ApiService {
         'method': method, 'amount': amount,
         'currency': isZwg ? 'ZWG' : 'USD',
       }],
-    };
-    try {
-      final data = await _send('POST', '/sales/checkout/', body: body) as Map<String, dynamic>;
-      Map<String, dynamic>? sync;
-      try { sync = await syncPendingSales(); } catch (_) {}
-      await refreshBusinessData();
-      if (sync?['pending'] == 0) {
-        try { await refreshOfflineCache(); } catch (_) {}
-      }
-      return '${data['id']}';
-    } on ApiException catch (error) {
-      if (error.statusCode != 0) rethrow;
-      final user = DummyData.currentUser;
-      if (user == null || !user.isCashier || user.locationId == null) {
-        throw const ApiException('Only a cached cashier assigned to this till can complete an offline sale.');
-      }
-      final queued = <String, dynamic>{
-        'cashier_id': user.id, 'location_id': user.locationId,
-        'till_id': department.toLowerCase(), 'customer_name': customerName,
-        'sale_type': saleType.toUpperCase(), 'discount_amount': discount,
-        'items': items, 'payments': body['payments'],
-      };
-      String id;
-      try {
-        id = await OfflineStore.instance.queueSale(queued);
-      } catch (error) {
-        throw ApiException(error.toString().replaceFirst('Bad state: ', ''));
-      }
-      final localItems = items.map((item) {
-        final product = DummyData.products.firstWhere((p) => p.id == item['product_id']);
-        final quantity = _number(item['quantity']);
-        final price = saleType.toUpperCase() == 'WHOLESALE' ? product.wholesalePrice : product.retailPrice;
-        return SaleItem(productId: product.id, productName: product.name, quantity: quantity, unit: product.unit, unitPrice: price, lineTotal: price * quantity);
-      }).toList();
-      final subtotal = localItems.fold<double>(0, (sum, item) => sum + item.lineTotal);
-      DummyData.sales.insert(0, Sale(
-        id: id, receiptNumber: 'OFF-${id.substring(0, 8).toUpperCase()}',
-        dateTime: DateTime.now(), customerName: customerName.isEmpty ? 'Walk-in' : customerName,
-        cashierName: user.fullName.trim().isEmpty ? user.username : user.fullName.trim(),
-        tillNumber: department, saleType: saleType, paymentMethod: paymentMethod,
-        subtotal: subtotal, discount: discount, total: subtotal - discount,
-        department: department, items: localItems, tenderedAmount: amount,
-      ));
-      return id;
-    }
+    }) as Map<String, dynamic>;
+    await refreshBusinessData();
+    return '${data['id']}';
   }
 
-  Future<dynamic> _send(
-    String method,
-    String path, {
-    Map<String, dynamic>? body,
-    bool authenticated = true,
-    bool absolute = false,
-    Duration timeout = const Duration(seconds: 25),
-  }) async {
+  Future<dynamic> _send(String method, String path, {Map<String, dynamic>? body, bool authenticated = true, bool absolute = false}) async {
     final uri = Uri.parse(absolute ? path : '$baseUrl$path');
     final headers = <String, String>{
       'Accept': 'application/json',
@@ -608,10 +452,10 @@ class ApiService {
     try {
       final encoded = jsonEncode(body ?? const {});
       response = switch (method) {
-        'GET' => await http.get(uri, headers: headers).timeout(timeout),
-        'PATCH' => await http.patch(uri, headers: headers, body: encoded).timeout(timeout),
-        'DELETE' => await http.delete(uri, headers: headers).timeout(timeout),
-        _ => await http.post(uri, headers: headers, body: encoded).timeout(timeout),
+        'GET' => await http.get(uri, headers: headers).timeout(const Duration(seconds: 25)),
+        'PATCH' => await http.patch(uri, headers: headers, body: encoded).timeout(const Duration(seconds: 25)),
+        'DELETE' => await http.delete(uri, headers: headers).timeout(const Duration(seconds: 25)),
+        _ => await http.post(uri, headers: headers, body: encoded).timeout(const Duration(seconds: 25)),
       };
     } catch (_) {
       throw const ApiException('Cannot reach the Prime Choice server. Check your internet connection.');

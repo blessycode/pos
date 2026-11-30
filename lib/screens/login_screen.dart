@@ -315,7 +315,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             onChanged: (_) => setState(() {}),
                             textInputAction: TextInputAction.done,
                             onFieldSubmitted: (_) => _login(),
-                            keyboardType: _isOperatorId ? TextInputType.number : TextInputType.text,
+                            keyboardType: TextInputType.visiblePassword,
                             decoration: InputDecoration(
                               prefixIcon: Icon(
                                 _isOperatorId ? Icons.pin_outlined : Icons.lock_outline,

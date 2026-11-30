@@ -54,27 +54,33 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
     if (result != null && result['Product Name']?.isNotEmpty == true) {
       final isButchery = result['Department'] == 'BUTCHERY';
-      final newProd = Product(
-        id: 'p-${DateTime.now().millisecondsSinceEpoch}',
-        name: result['Product Name']!,
-        sku: result['SKU']?.isNotEmpty == true
+      final name = result['Product Name']!;
+      final sku = result['SKU']?.isNotEmpty == true
             ? result['SKU']!
-            : (isButchery ? 'BT-${1000 + DummyData.products.length}' : 'GR-${1000 + DummyData.products.length}'),
-        barcode: result['Barcode / PLU'],
-        category: result['Category'] ?? (isButchery ? 'Beef' : 'Grains & Staples'),
-        department: result['Department'] ?? 'GROCERY',
-        unit: result['Unit'] ?? (isButchery ? 'kg' : 'bag'),
-        costPrice: double.tryParse(result['Cost Price'] ?? '0') ?? 0.0,
-        retailPrice: double.tryParse(result['Retail Price'] ?? '0') ?? 0.0,
-        wholesalePrice: double.tryParse(result['Wholesale Price'] ?? '0') ?? 0.0,
-        stock: double.tryParse(result['Opening Stock'] ?? '0') ?? 0.0,
-        reorderLevel: double.tryParse(result['Reorder Alert Level'] ?? '10') ?? 10.0,
-        isWeighed: result['Unit'] == 'kg',
-      );
-      setState(() => DummyData.products.insert(0, newProd));
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Added ${newProd.name}'), backgroundColor: AppColors.primary),
+            : (isButchery ? 'BT-${1000 + DummyData.products.length}' : 'GR-${1000 + DummyData.products.length}');
+      try {
+        await ApiService.instance.createProduct(
+          name: name,
+          sku: sku,
+          barcode: result['Barcode / PLU'],
+          categoryName: result['Category'] ?? (isButchery ? 'Beef' : 'Grains & Staples'),
+          department: result['Department'] ?? 'GROCERY',
+          unitCode: result['Unit'] ?? (isButchery ? 'kg' : 'bag'),
+          costPrice: double.tryParse(result['Cost Price'] ?? '0') ?? 0.0,
+          retailPrice: double.tryParse(result['Retail Price'] ?? '0') ?? 0.0,
+          wholesalePrice: double.tryParse(result['Wholesale Price'] ?? '0') ?? 0.0,
+          openingStock: double.tryParse(result['Opening Stock'] ?? '0') ?? 0.0,
+          reorderLevel: double.tryParse(result['Reorder Alert Level'] ?? '10') ?? 10.0,
+        );
+        if (mounted) {
+          setState(() {});
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Added $name'), backgroundColor: AppColors.primary),
+          );
+        }
+      } on ApiException catch (error) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message), backgroundColor: AppColors.error),
         );
       }
     }

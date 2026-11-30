@@ -21,7 +21,7 @@ class ScreenFrame extends StatelessWidget {
         SizedBox(width: box.maxWidth < 700 ? box.maxWidth : 650, child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(eyebrow.toUpperCase(), style: const TextStyle(color: primeGreen, fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1.4)),
           const SizedBox(height: 7), Text(title, style: TextStyle(fontSize: box.maxWidth < 500 ? 24 : 30, fontWeight: FontWeight.w900, color: primeInk)),
-          const SizedBox(height: 7), Text(description, style: const TextStyle(color: primeMuted, fontSize: 12, height: 1.4)),
++          const SizedBox(height: 7), Text(description, style: const TextStyle(color: primeMuted, fontSize: 12, height: 1.4)),
         ])),
         if (actionLabel != null) ElevatedButton.icon(onPressed: onAction, icon: Icon(actionIcon, size: 18), label: Text(actionLabel!, style: const TextStyle(fontWeight: FontWeight.w800))),
       ]),

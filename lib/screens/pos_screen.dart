@@ -1870,8 +1870,9 @@ class _CustomerPickerDialogState extends State<_CustomerPickerDialog> {
   String _query = '';
 
   List<Customer> get _filtered {
-    if (_query.isEmpty)
+    if (_query.isEmpty) {
       return DummyData.customers.where((c) => c.isActive).take(8).toList();
+    }
     final q = _query.toLowerCase();
     return DummyData.customers
         .where(
@@ -1886,21 +1887,16 @@ class _CustomerPickerDialogState extends State<_CustomerPickerDialog> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
-    final availableHeight =
-        media.size.height - media.viewInsets.bottom - media.padding.vertical;
-
-    return AlertDialog(
-      title: const Text(
-        'Select Customer',
-        style: TextStyle(fontWeight: FontWeight.w900),
-      ),
-      content: SizedBox(
-        width: 400,
-        height: (availableHeight - 180).clamp(220.0, 520.0),
-        child: Column(
-          children: [
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text(
+      'Select Customer',
+      style: TextStyle(fontWeight: FontWeight.w900),
+    ),
+    content: SizedBox(
+      width: 400,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
           TextField(
             onChanged: (v) => setState(() => _query = v),
             decoration: const InputDecoration(
@@ -1909,32 +1905,22 @@ class _CustomerPickerDialogState extends State<_CustomerPickerDialog> {
               hintText: 'Search by name, phone, or email',
             ),
           ),
-            const SizedBox(height: 12),
-            Expanded(
-              child: ListView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.onDrag,
-                children: [
-                  ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: AppColors.background,
-                      child: Icon(
-                        Icons.person_outline,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    title: const Text(
-                      'Walk-in Customer',
-                      style: TextStyle(
-                        fontWeight: FontWeight.w700,
-                        fontSize: 13,
-                      ),
-                    ),
-                    onTap: () => widget.onSelect(null, 'Walk-in Customer'),
-                  ),
-                  const Divider(),
-                  ..._filtered.map(
-                    (c) => ListTile(
+          const SizedBox(height: 12),
+          // Walk-in option
+          ListTile(
+            leading: const CircleAvatar(
+              backgroundColor: AppColors.background,
+              child: Icon(Icons.person_outline, color: AppColors.muted),
+            ),
+            title: const Text(
+              'Walk-in Customer',
+              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13),
+            ),
+            onTap: () => widget.onSelect(null, 'Walk-in Customer'),
+          ),
+          const Divider(),
+          ..._filtered.map(
+            (c) => ListTile(
               leading: CircleAvatar(
                 backgroundColor: AppColors.primary.withValues(alpha: .1),
                 child: Text(
@@ -1966,14 +1952,11 @@ class _CustomerPickerDialogState extends State<_CustomerPickerDialog> {
                       ),
                     )
                   : null,
-                      onTap: () => widget.onSelect(c.id, c.name),
-                    ),
-                  ),
-                ],
-              ),
+              onTap: () => widget.onSelect(c.id, c.name),
             ),
-            const SizedBox(height: 8),
-            TextButton.icon(
+          ),
+          const SizedBox(height: 8),
+          TextButton.icon(
             onPressed: () async {
               final result = await showFormDialog(
                 context,
@@ -1989,10 +1972,9 @@ class _CustomerPickerDialogState extends State<_CustomerPickerDialog> {
               'Quick add customer',
               style: TextStyle(fontSize: 12),
             ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
-    );
-  }
+    ),
+  );
 }

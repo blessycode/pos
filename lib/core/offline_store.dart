@@ -38,7 +38,9 @@ class OfflineStore {
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           final columns = await db.rawQuery('PRAGMA table_info(cashiers)');
-          final names = columns.map((column) => column['name']?.toString()).toSet();
+          final names = columns
+              .map((column) => column['name']?.toString())
+              .toSet();
           if (!names.contains('pin_encoding')) {
             await db.execute(
               "ALTER TABLE cashiers ADD COLUMN pin_encoding TEXT NOT NULL DEFAULT 'hex'",
@@ -57,10 +59,13 @@ class OfflineStore {
       for (final raw in (data['cashiers'] as List? ?? const [])) {
         final row = Map<String, dynamic>.from(raw as Map);
         await txn.insert('cashiers', {
-          'user_id': row['user_id'], 'username': row['username'],
-          'name': row['name'], 'operator_id': row['operator_id'],
+          'user_id': row['user_id'],
+          'username': row['username'],
+          'name': row['name'],
+          'operator_id': row['operator_id'],
           'department': row['assigned_department'] ?? '',
-          'location_id': row['location_id'], 'location_name': row['location_name'],
+          'location_id': row['location_id'],
+          'location_name': row['location_name'],
           'is_active': row['is_active'] == false ? 0 : 1,
           'pin_salt': row['pin_salt']?.toString() ?? '',
           'pin_hash': row['pin_hash']?.toString() ?? '',
@@ -83,21 +88,31 @@ class OfflineStore {
 
   Future<AppUser?> authenticate(String operatorId, String pin) async {
     final db = await database;
-    final rows = await db.query('cashiers', where: 'UPPER(operator_id) = ? AND is_active = 1', whereArgs: [operatorId.trim().toUpperCase()], limit: 1);
+    final rows = await db.query(
+      'cashiers',
+      where: 'UPPER(operator_id) = ? AND is_active = 1',
+      whereArgs: [operatorId.trim().toUpperCase()],
+      limit: 1,
+    );
     if (rows.isEmpty) return null;
     final row = rows.first;
     final calculated = _pbkdf2(
-      pin, row['pin_salt'].toString(), row['pin_iterations'] as int,
+      pin,
+      row['pin_salt'].toString(),
+      row['pin_iterations'] as int,
       hexSalt: row['pin_encoding'] == 'hex',
       base64Output: row['pin_encoding'] == 'base64',
     );
-    if (!_constantTimeEquals(calculated, row['pin_hash'].toString())) return null;
+    if (!_constantTimeEquals(calculated, row['pin_hash'].toString()))
+      return null;
     final names = row['name'].toString().trim().split(RegExp(r'\s+'));
     return AppUser(
-      id: row['user_id'].toString(), username: row['username'].toString(),
+      id: row['user_id'].toString(),
+      username: row['username'].toString(),
       firstName: names.isEmpty ? '' : names.first,
       lastName: names.length < 2 ? '' : names.sublist(1).join(' '),
-      role: UserRole.cashier, operatorId: row['operator_id'].toString(),
+      role: UserRole.cashier,
+      operatorId: row['operator_id'].toString(),
       department: row['department'].toString(),
       locationId: row['location_id']?.toString(),
       locationName: row['location_name']?.toString(),
@@ -112,24 +127,42 @@ class OfflineStore {
   }
 
   Future<void> loadProducts() async {
-    final rows = await (await database).query('products', where: 'is_active = 1');
+    final rows = await (await database).query(
+      'products',
+      where: 'is_active = 1',
+    );
     if (rows.isEmpty) return;
     DummyData.products = rows.map((stored) {
-      final row = jsonDecode(stored['payload'].toString()) as Map<String, dynamic>;
+      final row =
+          jsonDecode(stored['payload'].toString()) as Map<String, dynamic>;
       return Product(
-        id: row['id'].toString(), name: row['name'].toString(), sku: row['sku'].toString(),
-        barcode: row['barcode']?.toString(), plu: row['plu']?.toString(),
-        category: row['category']?.toString() ?? '', department: row['department'].toString(),
-        unit: row['unit']?.toString() ?? '', costPrice: 0,
-        retailPrice: _number(row['retail_price']), wholesalePrice: _number(row['wholesale_price']),
-        stock: _number(stored['stock']), isWeighed: row['is_weighed'] == true,
-        isActive: row['is_active'] != false, taxRate: _number(row['tax_rate']),
+        id: row['id'].toString(),
+        name: row['name'].toString(),
+        sku: row['sku'].toString(),
+        barcode: row['barcode']?.toString(),
+        plu: row['plu']?.toString(),
+        category: row['category']?.toString() ?? '',
+        department: row['department'].toString(),
+        unit: row['unit']?.toString() ?? '',
+        costPrice: 0,
+        retailPrice: _number(row['retail_price']),
+        wholesalePrice: _number(row['wholesale_price']),
+        stock: _number(stored['stock']),
+        isWeighed: row['is_weighed'] == true,
+        isActive: row['is_active'] != false,
+        taxRate: _number(row['tax_rate']),
       );
     }).toList();
-    final categoryNames = DummyData.products.map((p) => '${p.department}|${p.category}').toSet();
+    final categoryNames = DummyData.products
+        .map((p) => '${p.department}|${p.category}')
+        .toSet();
     DummyData.categories = categoryNames.map((value) {
       final parts = value.split('|');
-      return Category(id: value, department: parts.first, name: parts.sublist(1).join('|'));
+      return Category(
+        id: value,
+        department: parts.first,
+        name: parts.sublist(1).join('|'),
+      );
     }).toList();
   }
 
@@ -142,14 +175,29 @@ class OfflineStore {
       for (final item in payload['items'] as List) {
         final productId = (item as Map)['product_id'].toString();
         final quantity = _number(item['quantity']);
-        final rows = await txn.query('products', columns: ['stock'], where: 'id = ?', whereArgs: [productId], limit: 1);
-        if (rows.isEmpty) throw StateError('Product is not available in the offline catalog.');
+        final rows = await txn.query(
+          'products',
+          columns: ['stock'],
+          where: 'id = ?',
+          whereArgs: [productId],
+          limit: 1,
+        );
+        if (rows.isEmpty)
+          throw StateError('Product is not available in the offline catalog.');
         final remaining = _number(rows.first['stock']) - quantity;
-        if (remaining < 0) throw StateError('Insufficient offline stock for this sale.');
-        await txn.update('products', {'stock': remaining}, where: 'id = ?', whereArgs: [productId]);
+        if (remaining < 0)
+          throw StateError('Insufficient offline stock for this sale.');
+        await txn.update(
+          'products',
+          {'stock': remaining},
+          where: 'id = ?',
+          whereArgs: [productId],
+        );
       }
       await txn.insert('pending_sales', {
-        'uuid': id, 'payload': jsonEncode(payload), 'sync_status': 'pending',
+        'uuid': id,
+        'payload': jsonEncode(payload),
+        'sync_status': 'pending',
         'created_at': payload['timestamp'],
       });
     });
@@ -158,32 +206,63 @@ class OfflineStore {
   }
 
   Future<List<Map<String, dynamic>>> pendingSales() async {
-    final rows = await (await database).query('pending_sales', where: "sync_status = 'pending'", orderBy: 'created_at');
-    return rows.map((row) => jsonDecode(row['payload'].toString()) as Map<String, dynamic>).toList();
+    final rows = await (await database).query(
+      'pending_sales',
+      where: "sync_status = 'pending'",
+      orderBy: 'created_at',
+    );
+    return rows
+        .map(
+          (row) =>
+              jsonDecode(row['payload'].toString()) as Map<String, dynamic>,
+        )
+        .toList();
   }
 
   Future<void> markSynced(Iterable<String> ids) async {
     final db = await database;
     await db.transaction((txn) async {
       for (final id in ids) {
-        await txn.update('pending_sales', {'sync_status': 'synced', 'last_error': null}, where: 'uuid = ?', whereArgs: [id]);
+        await txn.update(
+          'pending_sales',
+          {'sync_status': 'synced', 'last_error': null},
+          where: 'uuid = ?',
+          whereArgs: [id],
+        );
       }
     });
   }
 
-  static double _number(dynamic value) => double.tryParse(value?.toString() ?? '') ?? 0;
+  static double _number(dynamic value) =>
+      double.tryParse(value?.toString() ?? '') ?? 0;
 
-  static String _pbkdf2(String pin, String saltValue, int iterations, {required bool hexSalt, required bool base64Output}) {
+  static String _pbkdf2(
+    String pin,
+    String saltValue,
+    int iterations, {
+    required bool hexSalt,
+    required bool base64Output,
+  }) {
     final salt = hexSalt
-        ? Uint8List.fromList(List.generate(saltValue.length ~/ 2, (i) => int.parse(saltValue.substring(i * 2, i * 2 + 2), radix: 16)))
+        ? Uint8List.fromList(
+            List.generate(
+              saltValue.length ~/ 2,
+              (i) =>
+                  int.parse(saltValue.substring(i * 2, i * 2 + 2), radix: 16),
+            ),
+          )
         : Uint8List.fromList(utf8.encode(saltValue));
     final key = utf8.encode(pin);
-    final first = Uint8List(salt.length + 4)..setAll(0, salt)..setAll(salt.length, [0, 0, 0, 1]);
+    final first = Uint8List(salt.length + 4)
+      ..setAll(0, salt)
+      ..setAll(salt.length, [0, 0, 0, 1]);
     var u = Hmac(sha256, key).convert(first).bytes;
     final result = Uint8List.fromList(u);
     for (var round = 1; round < iterations; round++) {
       u = Hmac(sha256, key).convert(u).bytes;
-      for (var i = 0; i < result.length; i++) { result[i] ^= u[i]; }
+      for (var i = 0; i < result.length; i++) {
+        result[i] ^= u[i];
+      }
     }
     return base64Output
         ? base64.encode(result)
@@ -193,7 +272,9 @@ class OfflineStore {
   static bool _constantTimeEquals(String a, String b) {
     if (a.length != b.length) return false;
     var difference = 0;
-    for (var i = 0; i < a.length; i++) { difference |= a.codeUnitAt(i) ^ b.codeUnitAt(i); }
+    for (var i = 0; i < a.length; i++) {
+      difference |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
     return difference == 0;
   }
 }

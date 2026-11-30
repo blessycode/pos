@@ -120,37 +120,27 @@ class _InventoryScreenState extends State<InventoryScreen> {
             ],
           );
 
-          void apply() {
+          Future<void> apply() async {
             if (!canApply) return;
-            setState(() {
-              final idx = DummyData.products.indexWhere((p) => p.id == selectedProd.id);
-              if (idx != -1) {
-                DummyData.products[idx] = Product(
-                  id: selectedProd.id,
-                  name: selectedProd.name,
-                  sku: selectedProd.sku,
-                  barcode: selectedProd.barcode,
-                  plu: selectedProd.plu,
-                  category: selectedProd.category,
-                  department: selectedProd.department,
-                  unit: selectedProd.unit,
-                  costPrice: selectedProd.costPrice,
-                  retailPrice: selectedProd.retailPrice,
-                  wholesalePrice: selectedProd.wholesalePrice,
-                  stock: next,
-                  reorderLevel: selectedProd.reorderLevel,
-                  isWeighed: selectedProd.isWeighed,
-                  isActive: selectedProd.isActive,
-                );
-              }
-            });
-            Navigator.pop(ctx);
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(
+            try {
+              await ApiService.instance.adjustStock(
+                productId: selectedProd.id,
+                department: selectedProd.department,
+                quantityDelta: mode == 'Add' ? delta : -delta,
+                reason: reason,
+              );
+              if (!mounted || !ctx.mounted) return;
+              setState(() {});
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
                 content: Text('Adjusted ${selectedProd.name} to ${Fmt.qty(next, isWeighed: selectedProd.isWeighed)} ${selectedProd.unit} ($reason)'),
                 backgroundColor: AppColors.primary,
-              ),
-            );
+              ));
+            } on ApiException catch (error) {
+              if (ctx.mounted) ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(content: Text(error.message), backgroundColor: AppColors.error),
+              );
+            }
           }
 
           if (AppBreakpoints.isMobile(ctx)) {
