@@ -12,6 +12,7 @@ from apps.accounts.serializers import (
 from apps.core.permissions import IsManagerOrAdmin, IsAdministrator
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.db.models.deletion import ProtectedError
 
 User = get_user_model()
 
@@ -123,5 +124,26 @@ class UserViewSet(viewsets.ModelViewSet):
         if self.action == 'list':
             return [IsManagerOrAdmin()]
         return [permissions.IsAuthenticated()]
+
+    def destroy(self, request, *args, **kwargs):
+        user = self.get_object()
+        if user.is_superuser:
+            return Response(
+                {'detail': 'Superuser accounts cannot be deleted from the application.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            user.delete()
+        except ProtectedError:
+            return Response(
+                {
+                    'detail': (
+                        'This cashier has sales, shifts, payments, expenses, or other historical records. '
+                        'Those records must be cleared before the cashier can be permanently deleted.'
+                    )
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 

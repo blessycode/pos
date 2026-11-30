@@ -250,7 +250,8 @@ class ApiService {
         final sessions = DummyData.cashSessions.where((s) => s.operatorId == '${row['id']}');
         final open = sessions.where((s) => s.isOpen);
         return CashierOperator(
-          id: '${row['id']}', code: '${row['operator_id'] ?? ''}',
+          id: '${row['id']}', username: '${row['username'] ?? ''}',
+          code: '${row['operator_id'] ?? ''}',
           name: name.isEmpty ? '${row['username']}' : name,
           phone: '${row['phone'] ?? ''}',
           department: '${location?['department'] ?? ''}',
@@ -278,6 +279,37 @@ class ApiService {
     await refreshBusinessData();
   }
 
+  Future<void> updateCashier({
+    required String id,
+    required String fullName,
+    required String phone,
+    required String department,
+    required String operatorId,
+    required String username,
+    String password = '',
+    String pin = '',
+  }) async {
+    final parts = fullName.trim().split(RegExp(r'\s+'));
+    final locationId = DummyData.locationIds[department.toUpperCase()];
+    if (locationId == null) {
+      throw ApiException('No active $department location exists. Add the location first.');
+    }
+    final body = <String, dynamic>{
+      'username': username.trim(),
+      'first_name': parts.first,
+      'last_name': parts.length > 1 ? parts.sublist(1).join(' ') : '',
+      'phone': phone.trim(),
+      'role': 'CASHIER',
+      'operator_id': operatorId.trim(),
+      'default_location': locationId,
+      'is_active': true,
+    };
+    if (password.isNotEmpty) body['password'] = password;
+    if (pin.isNotEmpty) body['pin'] = pin;
+    await _send('PATCH', '/users/$id/', body: body);
+    await refreshBusinessData();
+  }
+
   Future<void> createProduct({
     required String name,
     required String sku,
@@ -291,11 +323,13 @@ class ApiService {
     required double openingStock,
     required double reorderLevel,
   }) async {
+    final cleanCategory = categoryName.trim();
+    if (cleanCategory.isEmpty) throw const ApiException('Enter a product category.');
     final categories = await _all('/categories/');
     final units = await _all('/units/');
     Map? category;
     for (final row in categories.cast<Map>()) {
-      if (row['name']?.toString().toLowerCase() == categoryName.toLowerCase()) {
+      if (row['name']?.toString().toLowerCase() == cleanCategory.toLowerCase()) {
         category = row;
         break;
       }
@@ -311,8 +345,8 @@ class ApiService {
     }
     if (category == null) {
       category = await _send('POST', '/categories/', body: {
-        'name': categoryName,
-        'code': '${department.substring(0, 2)}-${categoryName.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase()}',
+        'name': cleanCategory,
+        'code': '${department.substring(0, 2)}-${cleanCategory.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase()}',
         'department': department,
         'description': 'Created during product setup',
         'is_active': true,
@@ -373,8 +407,7 @@ class ApiService {
   }
 
   Future<void> deleteCashier(String id) async {
-    // Preserve historical sales and shifts while removing sign-in access.
-    await _send('PATCH', '/users/$id/', body: {'is_active': false});
+    await _send('DELETE', '/users/$id/');
     await refreshBusinessData();
   }
 

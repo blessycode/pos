@@ -225,12 +225,65 @@ class _TillsScreenState extends State<TillsScreen> {
     }
   }
 
+  void _editCashier(CashierOperator cashier) async {
+    final result = await showFormDialog(
+      context,
+      'Edit Cashier Operator',
+      ['Full Name', 'Phone Number', 'Department', 'Operator ID', 'Login Username', 'New Password (leave blank to keep)', 'New POS PIN (leave blank to keep)'],
+      initial: {
+        'Full Name': cashier.name,
+        'Phone Number': cashier.phone,
+        'Department': cashier.department == 'BUTCHERY' ? 'Butchery' : 'Grocery',
+        'Operator ID': cashier.code,
+        'Login Username': cashier.username,
+      },
+      dropdownFields: ['Department'],
+      dropdownOptions: {'Department': ['Grocery', 'Butchery']},
+      description: 'Leave password and PIN blank to keep the existing credentials.',
+      saveLabel: 'Save Cashier',
+    );
+    if (result == null) return;
+    final name = result['Full Name']?.trim() ?? '';
+    final username = result['Login Username']?.trim() ?? '';
+    final operatorId = result['Operator ID']?.trim() ?? '';
+    final password = result['New Password (leave blank to keep)'] ?? '';
+    final pin = result['New POS PIN (leave blank to keep)'] ?? '';
+    if (name.isEmpty || username.isEmpty || operatorId.isEmpty) {
+      _error('Full name, username, and operator ID are required.');
+      return;
+    }
+    if (password.isNotEmpty && password.length < 10) {
+      _error('A new password must contain at least 10 characters.');
+      return;
+    }
+    if (pin.isNotEmpty && (!RegExp(r'^\d{4,8}$').hasMatch(pin))) {
+      _error('A new POS PIN must contain 4 to 8 digits.');
+      return;
+    }
+    try {
+      await ApiService.instance.updateCashier(
+        id: cashier.id,
+        fullName: name,
+        phone: result['Phone Number'] ?? '',
+        department: result['Department'] ?? 'Grocery',
+        operatorId: operatorId,
+        username: username,
+        password: password,
+        pin: pin,
+      );
+      if (mounted) setState(() {});
+      _success('$name was updated.');
+    } on ApiException catch (error) {
+      _error(error.message);
+    }
+  }
+
   Future<void> _deleteCashier(CashierOperator cashier) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete cashier?'),
-        content: Text('${cashier.name} will immediately lose access. Historical sales and shifts will be preserved.'),
+        title: const Text('Permanently delete cashier?'),
+        content: Text('${cashier.name} will be removed from the database and will immediately lose access. This cannot be undone.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
           ElevatedButton(
@@ -245,7 +298,7 @@ class _TillsScreenState extends State<TillsScreen> {
     try {
       await ApiService.instance.deleteCashier(cashier.id);
       if (mounted) setState(() {});
-      _success('${cashier.name} was removed and can no longer sign in.');
+      _success('${cashier.name} was permanently removed from the database.');
     } on ApiException catch (error) {
       _error(error.message);
     }
@@ -382,6 +435,12 @@ class _TillsScreenState extends State<TillsScreen> {
               onPressed: _openShift,
               child: const Text('Assign', style: TextStyle(fontSize: 11)),
             ),
+            if (DummyData.currentUser.isAdmin)
+              IconButton(
+                tooltip: 'Edit cashier', color: AppColors.primary,
+                onPressed: () => _editCashier(c),
+                icon: const Icon(Icons.edit_outlined, size: 19),
+              ),
             IconButton(
               tooltip: 'Delete cashier', color: AppColors.error,
               onPressed: c.onDuty ? null : () => _deleteCashier(c),
@@ -424,6 +483,12 @@ class _TillsScreenState extends State<TillsScreen> {
                   ),
                 ),
                 StatusBadge(c.onDuty ? 'On Duty' : 'Off Duty', color: c.onDuty ? AppColors.success : AppColors.muted),
+                if (DummyData.currentUser.isAdmin)
+                  IconButton(
+                    tooltip: 'Edit cashier', color: AppColors.primary,
+                    onPressed: () => _editCashier(c),
+                    icon: const Icon(Icons.edit_outlined),
+                  ),
                 IconButton(
                   tooltip: 'Delete cashier', color: AppColors.error,
                   onPressed: c.onDuty ? null : () => _deleteCashier(c),

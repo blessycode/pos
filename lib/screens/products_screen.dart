@@ -39,24 +39,27 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   void _addProduct() async {
-    final categoryOptions = DummyData.categories.map((c) => c.name).toSet().toList();
-    if (categoryOptions.isEmpty) {
-      categoryOptions.addAll(['Grains & Staples', 'Beef']);
-    }
     final result = await showFormDialog(
       context,
       'Add New Product',
       ['Product Name', 'SKU', 'Barcode / PLU', 'Department', 'Category', 'Unit', 'Cost Price', 'Retail Price', 'Wholesale Price', 'Opening Stock', 'Reorder Alert Level'],
-      dropdownFields: ['Department', 'Category', 'Unit'],
+      dropdownFields: ['Department', 'Unit'],
       dropdownOptions: {
         'Department': ['GROCERY', 'BUTCHERY'],
-        'Category': categoryOptions,
         'Unit': ['piece', 'pack', 'bottle', 'can', 'bag', 'kg', 'loaf', 'tub'],
       },
       saveLabel: 'Create Product',
     );
 
     if (result != null && result['Product Name']?.isNotEmpty == true) {
+      final category = result['Category']?.trim() ?? '';
+      if (category.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Enter a category for the product.'),
+          backgroundColor: AppColors.error,
+        ));
+        return;
+      }
       final isButchery = result['Department'] == 'BUTCHERY';
       final name = result['Product Name']!;
       final sku = result['SKU']?.isNotEmpty == true
@@ -67,7 +70,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
           name: name,
           sku: sku,
           barcode: result['Barcode / PLU'],
-          categoryName: result['Category'] ?? (isButchery ? 'Beef' : 'Grains & Staples'),
+          categoryName: category,
           department: result['Department'] ?? 'GROCERY',
           unitCode: result['Unit'] ?? (isButchery ? 'kg' : 'bag'),
           costPrice: double.tryParse(result['Cost Price'] ?? '0') ?? 0.0,

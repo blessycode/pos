@@ -282,6 +282,7 @@ class CashSession {
 // â”€â”€â”€ Cashier Operator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 class CashierOperator {
   final String id;
+  final String username;
   final String code;
   final String name;
   final String phone;
@@ -292,6 +293,7 @@ class CashierOperator {
 
   const CashierOperator({
     required this.id,
+    required this.username,
     required this.code,
     required this.name,
     required this.phone,
