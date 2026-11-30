@@ -35,6 +35,13 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
   void _adjustStock([Product? initialProd]) async {
     final prods = DummyData.products.where((p) => p.isActive).toList();
+    if (prods.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+        content: Text('Add a product before adjusting stock.'),
+        backgroundColor: AppColors.warning,
+      ));
+      return;
+    }
     Product selectedProd = initialProd ?? prods.first;
     String mode = 'Add';
     final qtyController = TextEditingController(text: '5');

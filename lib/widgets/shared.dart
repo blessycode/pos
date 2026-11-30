@@ -806,8 +806,9 @@ Future<Map<String, String>?> showFormDialog(
   final dropdowns = <String, String?>{};
   if (dropdownFields != null) {
     for (final f in dropdownFields) {
-      dropdowns[f] =
-          (initial != null ? initial[f] : null) ?? dropdownOptions?[f]?.first;
+      final options = dropdownOptions?[f] ?? const <String>[];
+      dropdowns[f] = (initial != null ? initial[f] : null) ??
+          (options.isEmpty ? null : options.first);
     }
   }
 

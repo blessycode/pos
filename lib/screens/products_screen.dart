@@ -39,6 +39,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
   }
 
   void _addProduct() async {
+    final categoryOptions = DummyData.categories.map((c) => c.name).toSet().toList();
+    if (categoryOptions.isEmpty) {
+      categoryOptions.addAll(['Grains & Staples', 'Beef']);
+    }
     final result = await showFormDialog(
       context,
       'Add New Product',
@@ -46,7 +50,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       dropdownFields: ['Department', 'Category', 'Unit'],
       dropdownOptions: {
         'Department': ['GROCERY', 'BUTCHERY'],
-        'Category': DummyData.categories.map((c) => c.name).toList(),
+        'Category': categoryOptions,
         'Unit': ['piece', 'pack', 'bottle', 'can', 'bag', 'kg', 'loaf', 'tub'],
       },
       saveLabel: 'Create Product',

@@ -309,8 +309,22 @@ class ApiService {
         break;
       }
     }
-    if (category == null) throw ApiException('The selected category is no longer available.');
-    if (unit == null) throw ApiException('The selected unit "$unitCode" is not configured on the server.');
+    if (category == null) {
+      category = await _send('POST', '/categories/', body: {
+        'name': categoryName,
+        'code': '${department.substring(0, 2)}-${categoryName.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase()}',
+        'department': department,
+        'description': 'Created during product setup',
+        'is_active': true,
+      }) as Map<String, dynamic>;
+    }
+    if (unit == null) {
+      unit = await _send('POST', '/units/', body: {
+        'name': unitCode[0].toUpperCase() + unitCode.substring(1),
+        'short_code': unitCode.toLowerCase(),
+        'allow_decimals': unitCode.toLowerCase() == 'kg',
+      }) as Map<String, dynamic>;
+    }
 
     final created = await _send('POST', '/products/', body: {
       'name': name.trim(),
