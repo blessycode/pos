@@ -29,7 +29,9 @@ class Sale(UUIDModel, TimeStampedModel):
     )
     cashier = models.ForeignKey(
         'accounts.User',
-        on_delete=models.PROTECT,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name='sales'
     )
     customer = models.ForeignKey(

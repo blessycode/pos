@@ -48,13 +48,16 @@ class PaymentSerializer(serializers.ModelSerializer):
 class SaleSerializer(serializers.ModelSerializer):
     items = SaleItemSerializer(many=True, read_only=True)
     payments = PaymentSerializer(many=True, read_only=True)
-    cashier_name = serializers.ReadOnlyField(source='cashier.username')
+    cashier_name = serializers.SerializerMethodField()
     location_name = serializers.ReadOnlyField(source='location.name')
     location_code = serializers.ReadOnlyField(source='location.code')
     customer_name = serializers.SerializerMethodField()
 
     def get_customer_name(self, obj):
         return obj.customer.name if obj.customer_id else obj.customer_name or 'Walk-in'
+
+    def get_cashier_name(self, obj):
+        return obj.cashier.username if obj.cashier_id else 'Deleted cashier'
 
     class Meta:
         model = Sale

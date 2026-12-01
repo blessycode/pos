@@ -15,11 +15,14 @@ from apps.audit.models import AuditLog
 User = get_user_model()
 
 class CashSessionSerializer(serializers.ModelSerializer):
-    operator_name = serializers.ReadOnlyField(source='operator.username')
+    operator_name = serializers.SerializerMethodField()
     location_name = serializers.ReadOnlyField(source='location.name')
     location_code = serializers.ReadOnlyField(source='location.code')
     cash_sales = serializers.SerializerMethodField()
     expected_cash = serializers.SerializerMethodField()
+
+    def get_operator_name(self, obj):
+        return obj.operator.username if obj.operator_id else 'Deleted cashier'
 
     def get_cash_sales(self, obj):
         paid = Sale.objects.filter(cash_session=obj, payments__method__in=[PaymentMethod.CASH_USD, PaymentMethod.CASH_ZWG]).aggregate(total=Sum('payments__base_amount'))['total'] or Decimal('0.0000')

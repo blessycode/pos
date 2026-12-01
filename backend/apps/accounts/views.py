@@ -186,6 +186,29 @@ class ProductionDataResetView(APIView):
         })
 
 
+class ProductionUserResetView(APIView):
+    """One-time user reset that preserves all non-user business records."""
+
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        configured = os.environ.get('PRIMECHOICE_USER_RESET_TOKEN', '')
+        provided = request.headers.get('X-Primechoice-User-Reset-Token', '')
+        if not configured or not provided or not secrets.compare_digest(configured, provided):
+            return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
+        if request.data.get('confirm') != 'DELETE_ALL_ONLINE_USERS_KEEP_BUSINESS_DATA':
+            return Response({'detail': 'Reset confirmation is invalid.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        before = User.objects.count()
+        with transaction.atomic():
+            User.objects.all().delete()
+        return Response({
+            'detail': 'All online user accounts were deleted. Business data was preserved.',
+            'users_deleted': before,
+            'users_remaining': User.objects.count(),
+        })
+
+
 class UserViewSet(viewsets.ModelViewSet):
     queryset = User.objects.all().select_related('default_location')
     serializer_class = UserSerializer
@@ -193,12 +216,28 @@ class UserViewSet(viewsets.ModelViewSet):
     search_fields = ['username', 'first_name', 'last_name', 'operator_id', 'email']
     filterset_fields = ['role', 'default_location', 'is_active']
 
+    def get_queryset(self):
+        queryset = super().get_queryset()
+        # Superusers are managed only through Django administration and must
+        # never appear as editable cashier rows in the POS application.
+        if self.action == 'list':
+            queryset = queryset.filter(is_superuser=False)
+        return queryset
+
     def get_permissions(self):
         if self.action in ['create', 'update', 'partial_update', 'destroy']:
             return [IsAdministrator()]
         if self.action == 'list':
             return [IsManagerOrAdmin()]
         return [permissions.IsAuthenticated()]
+
+    def update(self, request, *args, **kwargs):
+        if self.get_object().is_superuser:
+            return Response(
+                {'detail': 'Superuser details cannot be changed through cashier management.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return super().update(request, *args, **kwargs)
 
     def destroy(self, request, *args, **kwargs):
         user = self.get_object()

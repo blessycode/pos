@@ -4,7 +4,10 @@ from apps.core.permissions import IsManagerOrAdmin
 from apps.audit.models import AuditLog
 
 class ExpenseSerializer(serializers.ModelSerializer):
-    recorded_by_name = serializers.ReadOnlyField(source='recorded_by.username')
+    recorded_by_name = serializers.SerializerMethodField()
+
+    def get_recorded_by_name(self, obj):
+        return obj.recorded_by.username if obj.recorded_by_id else 'Deleted user'
     location_name = serializers.ReadOnlyField(source='location.name')
     location_code = serializers.ReadOnlyField(source='location.code')
 

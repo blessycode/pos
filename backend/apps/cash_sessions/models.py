@@ -14,7 +14,9 @@ class CashSession(UUIDModel, TimeStampedModel):
     )
     operator = models.ForeignKey(
         'accounts.User',
-        on_delete=models.PROTECT,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name='cash_sessions'
     )
     till_number = models.CharField(max_length=50, default='TILL-01')
@@ -37,7 +39,8 @@ class CashSession(UUIDModel, TimeStampedModel):
         verbose_name_plural = 'Cash Sessions'
 
     def __str__(self):
-        return f"{self.till_number} - {self.operator.username} ({self.status}) [{self.location.code}]"
+        operator = self.operator.username if self.operator else 'Deleted cashier'
+        return f"{self.till_number} - {operator} ({self.status}) [{self.location.code}]"
 
 
 

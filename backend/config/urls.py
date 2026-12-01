@@ -11,6 +11,7 @@ from apps.accounts.views import (
     CurrentUserView,
     ChangeOwnPasswordView,
     ProductionDataResetView,
+    ProductionUserResetView,
     UserViewSet
 )
 
@@ -98,6 +99,7 @@ urlpatterns = [
     path('api/v1/auth/me/', CurrentUserView.as_view(), name='current_user'),
     path('api/v1/auth/change-password/', ChangeOwnPasswordView.as_view(), name='change_own_password'),
     path('api/v1/maintenance/reset-production-data/', ProductionDataResetView.as_view(), name='reset_production_data'),
+    path('api/v1/maintenance/reset-production-users/', ProductionUserResetView.as_view(), name='reset_production_users'),
     path('api/v1/settings/exchange-rate/', ExchangeRateView.as_view(), name='exchange_rate'),
 
     # POS Operational Endpoints

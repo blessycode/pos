@@ -35,7 +35,7 @@ class ExchangeRateView(APIView):
         return Response({
             'rate': str(latest.usd_to_zwg),
             'updated_at': latest.created_at,
-            'updated_by': latest.updated_by.username,
+            'updated_by': latest.updated_by.username if latest.updated_by else 'Deleted user',
         })
 
     def post(self, request):

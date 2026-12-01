@@ -30,7 +30,13 @@ class CustomerAccountPayment(UUIDModel, TimeStampedModel):
         BANK_TRANSFER = 'BANK_TRANSFER', 'Bank Transfer'
 
     customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name='account_payments')
-    received_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='customer_account_payments')
+    received_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='customer_account_payments',
+    )
     cash_session = models.ForeignKey('cash_sessions.CashSession', on_delete=models.SET_NULL, null=True, blank=True, related_name='customer_account_payments')
     amount = models.DecimalField(max_digits=18, decimal_places=4)
     currency = models.CharField(max_length=10, default='USD')

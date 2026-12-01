@@ -65,6 +65,11 @@ class User(AbstractUser, UUIDModel, TimeStampedModel):
         return bool(self.pin and check_password(raw_pin, self.pin))
 
     def save(self, *args, **kwargs):
+        # A Django superuser is always an application administrator. Keeping
+        # these flags aligned prevents it from appearing in cashier workflows.
+        if self.is_superuser:
+            self.role = RoleChoices.ADMINISTRATOR
+            self.is_staff = True
         # PINs are credentials too; never persist them as readable text.
         if self.pin and not is_password_usable(self.pin):
             self.pin = make_password(self.pin)

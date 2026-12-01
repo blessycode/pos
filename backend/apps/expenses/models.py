@@ -19,7 +19,9 @@ class Expense(UUIDModel, TimeStampedModel):
     )
     recorded_by = models.ForeignKey(
         'accounts.User',
-        on_delete=models.PROTECT,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
         related_name='expenses_recorded'
     )
     category = models.CharField(
