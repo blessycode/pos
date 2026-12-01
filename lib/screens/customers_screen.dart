@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../core/dummy_data.dart';
 import '../core/formatters.dart';
+import '../core/api_service.dart';
 import '../widgets/shared.dart';
 
 class CustomersScreen extends StatefulWidget {
@@ -39,20 +40,25 @@ class _CustomersScreenState extends State<CustomersScreen> {
     );
 
     if (result != null && result['Full Name']?.isNotEmpty == true) {
-      final newCust = Customer(
-        id: 'cust-${DateTime.now().millisecondsSinceEpoch}',
-        name: result['Full Name']!,
-        phone: result['Phone Number'],
-        email: result['Email Address'],
-        address: result['Physical Address'],
-        type: (result['Customer Type'] ?? 'Retail').toLowerCase(),
-        creditLimit: double.tryParse(result['Credit Limit (USD)'] ?? '0') ?? 0.0,
-      );
-      setState(() => DummyData.customers.add(newCust));
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Added customer ${newCust.name}'), backgroundColor: AppColors.primary),
+      try {
+        await ApiService.instance.createCustomer(
+          name: result['Full Name']!,
+          phone: result['Phone Number'] ?? '',
+          email: result['Email Address'] ?? '',
+          address: result['Physical Address'] ?? '',
+          creditLimit: double.tryParse(result['Credit Limit (USD)'] ?? '0') ?? 0.0,
         );
+        if (mounted) {
+          setState(() {});
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Added customer ${result['Full Name']}'),
+            backgroundColor: AppColors.primary,
+          ));
+        }
+      } on ApiException catch (error) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(error.message), backgroundColor: AppColors.error,
+        ));
       }
     }
   }
@@ -131,28 +137,24 @@ class _CustomersScreenState extends State<CustomersScreen> {
             ],
           );
 
-          void confirm() {
+          Future<void> confirm() async {
             if (!valid) return;
-            setState(() {
-              final idx = DummyData.customers.indexWhere((x) => x.id == c.id);
-              if (idx != -1) {
-                DummyData.customers[idx] = Customer(
-                  id: c.id,
-                  name: c.name,
-                  phone: c.phone,
-                  email: c.email,
-                  address: c.address,
-                  type: c.type,
-                  creditLimit: c.creditLimit,
-                  outstandingBalance: remaining,
-                  isActive: c.isActive,
-                );
-              }
-            });
-            Navigator.pop(ctx);
-            ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text('Recorded ${Fmt.usd(amt)} payment for ${c.name}'), backgroundColor: AppColors.primary),
-            );
+            try {
+              await ApiService.instance.recordCustomerPayment(
+                customerId: c.id, amountUsd: amt, paymentMethod: method,
+              );
+              if (!mounted || !ctx.mounted) return;
+              setState(() {});
+              Navigator.pop(ctx);
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: Text('Recorded ${Fmt.usd(amt)} payment for ${c.name}'),
+                backgroundColor: AppColors.primary,
+              ));
+            } on ApiException catch (error) {
+              if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(SnackBar(
+                content: Text(error.message), backgroundColor: AppColors.error,
+              ));
+            }
           }
 
           if (AppBreakpoints.isMobile(ctx)) {

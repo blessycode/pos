@@ -370,6 +370,49 @@ class ApiService {
     await refreshBusinessData();
   }
 
+  Future<void> createCustomer({
+    required String name,
+    required String phone,
+    required String email,
+    required String address,
+    required double creditLimit,
+  }) async {
+    await _send('POST', '/customers/', body: {
+      'name': name.trim(),
+      'phone': phone.trim(),
+      'email': email.trim(),
+      'address': address.trim(),
+      'credit_limit': creditLimit,
+      'is_active': true,
+    });
+    await refreshBusinessData();
+  }
+
+  Future<void> recordCustomerPayment({
+    required String customerId,
+    required double amountUsd,
+    required String paymentMethod,
+  }) async {
+    final isZwg = paymentMethod == 'Cash ZWG';
+    final rate = DummyData.exchangeRate;
+    if (isZwg && rate == null) {
+      throw const ApiException('Set the USD to ZWG exchange rate before recording this payment.');
+    }
+    final method = switch (paymentMethod) {
+      'EcoCash' => 'ECOCASH',
+      'Bank Transfer' => 'BANK_TRANSFER',
+      'Card/Swipe' => 'CARD',
+      'Cash ZWG' => 'CASH_ZWG',
+      _ => 'CASH_USD',
+    };
+    await _send('POST', '/customers/$customerId/payments/', body: {
+      'amount': isZwg ? amountUsd * rate! : amountUsd,
+      'currency': isZwg ? 'ZWG' : 'USD',
+      'method': method,
+    });
+    await refreshBusinessData();
+  }
+
   Future<void> createProduct({
     required String name,
     required String sku,
@@ -567,7 +610,7 @@ class ApiService {
   }) async {
     final method = switch (paymentMethod) {
       'Cash ZWG' => 'CASH_ZWG', 'EcoCash' => 'ECOCASH',
-      'Card/Swipe' => 'CARD', 'Store Credit' => 'STORE_CREDIT',
+      'Card/Swipe' => 'CARD', 'Credit' || 'Store Credit' => 'STORE_CREDIT',
       _ => 'CASH_USD',
     };
     final isZwg = method == 'CASH_ZWG';
@@ -594,6 +637,9 @@ class ApiService {
       return '${data['id']}';
     } on ApiException catch (error) {
       if (error.statusCode != 0) rethrow;
+      if (method == 'STORE_CREDIT') {
+        throw const ApiException('Credit sales require an internet connection so the customer balance can be verified.');
+      }
       final user = DummyData.currentUser;
       if (!user.isCashier || user.locationId == null) {
         throw const ApiException('Only a cached cashier assigned to this till can complete an offline sale.');

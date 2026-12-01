@@ -5,6 +5,27 @@ import '../core/formatters.dart';
 import '../widgets/shared.dart';
 import 'admin_shell.dart';
 
+(DateTime, DateTime) _periodBounds(String period, DateTime now) {
+  final today = DateTime(now.year, now.month, now.day);
+  return switch (period) {
+    'Today' => (today, today.add(const Duration(days: 1))),
+    'Yesterday' => (today.subtract(const Duration(days: 1)), today),
+    'This month' => (
+        DateTime(now.year, now.month),
+        DateTime(now.year, now.month + 1),
+      ),
+    _ => (
+        today.subtract(Duration(days: now.weekday - 1)),
+        today.add(Duration(days: 8 - now.weekday)),
+      ),
+  };
+}
+
+bool _isInPeriod(DateTime value, String period, DateTime now) {
+  final bounds = _periodBounds(period, now);
+  return !value.isBefore(bounds.$1) && value.isBefore(bounds.$2);
+}
+
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
     super.key,
@@ -26,10 +47,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   static const _periods = ['Today', 'Yesterday', 'This week', 'This month'];
 
   List<Sale> get _scopedSales {
+    final now = DateTime.now();
     return DummyData.sales.where((s) {
       if (s.status != 'completed') return false;
       if (_department != 'All' && s.department != _department) return false;
-      return true;
+      return _isInPeriod(s.dateTime.toLocal(), _period, now);
     }).toList();
   }
 
@@ -59,6 +81,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   double get _grossMargin => _netSales > 0 ? (_grossProfit / _netSales * 100) : 0;
   int get _lowStockCount => _scopedProducts.where((p) => p.isLowStock || p.isOutOfStock).length;
   double get _expensesTotal => DummyData.expenses.where((e) {
+        if (!_isInPeriod(e.date.toLocal(), _period, DateTime.now())) return false;
         if (_department == 'GROCERY') return e.allocation == 'Grocery';
         if (_department == 'BUTCHERY') return e.allocation == 'Butchery';
         return true;
@@ -244,17 +267,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     return Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(flex: 3, child: _WeeklySalesChart(period: _period)),
+                        Expanded(flex: 3, child: _WeeklySalesChart(period: _period, department: _department)),
                         const SizedBox(width: AppSpacing.lg),
-                        Expanded(flex: 2, child: _DepartmentAndPaymentCard()),
+                        Expanded(flex: 2, child: _DepartmentAndPaymentCard(sales: _scopedSales)),
                       ],
                     );
                   }
                   return Column(
                     children: [
-                      _WeeklySalesChart(period: _period),
+                      _WeeklySalesChart(period: _period, department: _department),
                       const SizedBox(height: AppSpacing.lg),
-                      _DepartmentAndPaymentCard(),
+                      _DepartmentAndPaymentCard(sales: _scopedSales),
                     ],
                   );
                 },
@@ -343,34 +366,78 @@ class _QuickActionsBar extends StatelessWidget {
 }
 
 class _WeeklySalesChart extends StatefulWidget {
-  const _WeeklySalesChart({required this.period});
+  const _WeeklySalesChart({required this.period, required this.department});
   final String period;
+  final String department;
 
   @override
   State<_WeeklySalesChart> createState() => _WeeklySalesChartState();
 }
 
 class _WeeklySalesChartState extends State<_WeeklySalesChart> {
-  int _selectedIdx = 5;
+  int _selectedIdx = 0;
 
-  static const _days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-  List<double> _totalsFor(String department) {
+  @override
+  void initState() {
+    super.initState();
+    _selectedIdx = _data().active;
+  }
+
+  ({List<String> labels, List<double> grocery, List<double> butchery, int active}) _data() {
     final now = DateTime.now();
-    final monday = DateTime(now.year, now.month, now.day).subtract(Duration(days: now.weekday - 1));
-    final totals = List<double>.filled(7, 0);
-    for (final sale in DummyData.sales) {
-      if (sale.status != 'completed' || sale.department != department) continue;
-      final day = DateTime(sale.dateTime.year, sale.dateTime.month, sale.dateTime.day);
-      final index = day.difference(monday).inDays;
-      if (index >= 0 && index < 7) totals[index] += sale.total;
+    late final List<String> labels;
+    late final DateTime start;
+    late final int bucketCount;
+    late final int Function(DateTime) bucketFor;
+    late final int active;
+    if (widget.period == 'Today' || widget.period == 'Yesterday') {
+      start = _periodBounds(widget.period, now).$1;
+      labels = const ['00', '04', '08', '12', '16', '20'];
+      bucketCount = 6;
+      bucketFor = (date) => date.difference(start).inHours ~/ 4;
+      active = widget.period == 'Today' ? now.hour ~/ 4 : 5;
+    } else if (widget.period == 'This month') {
+      start = DateTime(now.year, now.month);
+      labels = const ['W1', 'W2', 'W3', 'W4', 'W5'];
+      bucketCount = 5;
+      bucketFor = (date) => (date.day - 1) ~/ 7;
+      active = ((now.day - 1) ~/ 7).clamp(0, 4).toInt();
+    } else {
+      start = _periodBounds(widget.period, now).$1;
+      labels = const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+      bucketCount = 7;
+      bucketFor = (date) => DateTime(date.year, date.month, date.day).difference(start).inDays;
+      active = now.weekday - 1;
     }
-    return totals;
+    final bounds = _periodBounds(widget.period, now);
+    final grocery = List<double>.filled(bucketCount, 0);
+    final butchery = List<double>.filled(bucketCount, 0);
+    for (final sale in DummyData.sales) {
+      final date = sale.dateTime.toLocal();
+      if (sale.status != 'completed' || date.isBefore(bounds.$1) || !date.isBefore(bounds.$2)) continue;
+      if (widget.department != 'All' && sale.department != widget.department) continue;
+      final index = bucketFor(date);
+      if (index < 0 || index >= bucketCount) continue;
+      if (sale.department == 'GROCERY') grocery[index] += sale.total;
+      if (sale.department == 'BUTCHERY') butchery[index] += sale.total;
+    }
+    return (labels: labels, grocery: grocery, butchery: butchery, active: active);
+  }
+
+  @override
+  void didUpdateWidget(covariant _WeeklySalesChart oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.period != widget.period || oldWidget.department != widget.department) {
+      _selectedIdx = _data().active;
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final grocery = _totalsFor('GROCERY');
-    final butchery = _totalsFor('BUTCHERY');
+    final data = _data();
+    final grocery = data.grocery;
+    final butchery = data.butchery;
+    if (_selectedIdx >= data.labels.length) _selectedIdx = data.active;
     final highest = [...grocery, ...butchery].fold(0.0, (value, item) => item > value ? item : value);
     final maxVal = highest <= 0 ? 1.0 : highest;
     final selectedTotal = grocery[_selectedIdx] + butchery[_selectedIdx];
@@ -397,7 +464,7 @@ class _WeeklySalesChartState extends State<_WeeklySalesChart> {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(Fmt.usd(selectedTotal), style: AppText.cardValue.copyWith(fontSize: 18)),
-                    Text('${_days[_selectedIdx]} total', style: const TextStyle(fontSize: 11, color: AppColors.muted)),
+                    Text('${data.labels[_selectedIdx]} total', style: const TextStyle(fontSize: 11, color: AppColors.muted)),
                   ],
                 ),
               ],
@@ -415,7 +482,7 @@ class _WeeklySalesChartState extends State<_WeeklySalesChart> {
               height: 150,
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
-                children: List.generate(7, (i) {
+                children: List.generate(data.labels.length, (i) {
                   final gH = (grocery[i] / maxVal) * 118;
                   final bH = (butchery[i] / maxVal) * 118;
                   final active = i == _selectedIdx;
@@ -454,7 +521,7 @@ class _WeeklySalesChartState extends State<_WeeklySalesChart> {
                           ),
                           const SizedBox(height: 8),
                           Text(
-                            _days[i],
+                            data.labels[i],
                             style: TextStyle(
                               fontSize: 11,
                               fontWeight: active ? FontWeight.w700 : FontWeight.w500,
@@ -492,17 +559,19 @@ class _LegendDot extends StatelessWidget {
 }
 
 class _DepartmentAndPaymentCard extends StatelessWidget {
+  const _DepartmentAndPaymentCard({required this.sales});
+  final List<Sale> sales;
+
   @override
   Widget build(BuildContext context) {
-    final grocery = DummyData.grocerySales;
-    final butchery = DummyData.butcherySales;
+    final grocery = sales.where((s) => s.department == 'GROCERY').fold(0.0, (sum, s) => sum + s.total);
+    final butchery = sales.where((s) => s.department == 'BUTCHERY').fold(0.0, (sum, s) => sum + s.total);
     final total = grocery + butchery;
     final gShare = total > 0 ? grocery / total : 0.0;
     final bShare = total > 0 ? butchery / total : 0.0;
 
-    final completed = DummyData.sales.where((s) => s.status == 'completed').toList();
     final paymentMap = <String, double>{};
-    for (final s in completed) {
+    for (final s in sales) {
       paymentMap[s.paymentMethod] = (paymentMap[s.paymentMethod] ?? 0) + s.total;
     }
 
