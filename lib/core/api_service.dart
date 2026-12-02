@@ -514,6 +514,14 @@ class ApiService {
     await refreshBusinessData();
   }
 
+  Future<String> deleteProduct(String id) async {
+    final response = await _send('DELETE', '/products/$id/');
+    await refreshBusinessData();
+    return response is Map && response['detail'] != null
+        ? response['detail'].toString()
+        : 'Product deleted.';
+  }
+
   Future<void> changeAdminPassword({
     required String currentPassword,
     required String newPassword,

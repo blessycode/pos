@@ -191,7 +191,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                         Navigator.pop(ctx);
                         _deleteProduct(p);
                       },
-                      child: const Text('Deactivate'),
+                      child: const Text('Delete'),
                     ),
                   ),
                 if (p.isActive) const SizedBox(width: 12),
@@ -218,38 +218,25 @@ class _ProductsScreenState extends State<ProductsScreen> {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Deactivate Product?', style: AppText.sectionTitle),
-        content: Text('Are you sure you want to deactivate "${p.name}"? It will be hidden from active POS registers.'),
+        title: const Text('Delete Product?', style: AppText.sectionTitle),
+        content: Text('Delete "${p.name}"? Products with transaction history will be archived so old receipts remain valid.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
-            onPressed: () {
-              setState(() {
-                final idx = DummyData.products.indexWhere((x) => x.id == p.id);
-                if (idx != -1) {
-                  DummyData.products[idx] = Product(
-                    id: p.id,
-                    name: p.name,
-                    sku: p.sku,
-                    barcode: p.barcode,
-                    plu: p.plu,
-                    category: p.category,
-                    department: p.department,
-                    unit: p.unit,
-                    costPrice: p.costPrice,
-                    retailPrice: p.retailPrice,
-                    wholesalePrice: p.wholesalePrice,
-                    stock: p.stock,
-                    reorderLevel: p.reorderLevel,
-                    isWeighed: p.isWeighed,
-                    isActive: false,
-                  );
-                }
-              });
+            onPressed: () async {
               Navigator.pop(ctx);
+              try {
+                final message = await ApiService.instance.deleteProduct(p.id);
+                if (mounted) {
+                  setState(() {});
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message), backgroundColor: AppColors.primary));
+                }
+              } on ApiException catch (error) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message), backgroundColor: AppColors.error));
+              }
             },
-            child: const Text('Deactivate'),
+            child: const Text('Delete'),
           ),
         ],
       ),
@@ -426,7 +413,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                                   const PopupMenuItem(value: 'view', child: Text('View details')),
                                   const PopupMenuItem(value: 'edit', child: Text('Edit product')),
                                   if (p.isActive)
-                                    const PopupMenuItem(value: 'delete', child: Text('Deactivate', style: TextStyle(color: AppColors.error))),
+                                    const PopupMenuItem(value: 'delete', child: Text('Delete', style: TextStyle(color: AppColors.error))),
                                 ],
                               ),
                             ],

@@ -19,6 +19,8 @@ from apps.accounts.models import User
 from apps.products.models import Product
 from apps.inventory.models import Inventory
 from django.utils.dateparse import parse_datetime
+from django.utils import timezone
+from django.db.models import Q
 
 class SaleItemSerializer(serializers.ModelSerializer):
     product_name = serializers.ReadOnlyField(source='product.name')
@@ -205,6 +207,15 @@ class OfflineSalesSyncView(APIView):
                 location = Location.objects.get(id=payload.get('location_id'), is_active=True)
                 if cashier.default_location_id != location.id:
                     raise ValueError('Cashier is not assigned to this till location.')
+                timestamp = parse_datetime(str(payload.get('timestamp', '')))
+                session_at_sale = timestamp or timezone.now()
+                cash_session = CashSession.objects.filter(
+                    location=location,
+                    operator=cashier,
+                    opened_at__lte=session_at_sale,
+                ).filter(
+                    Q(closed_at__isnull=True) | Q(closed_at__gte=session_at_sale)
+                ).order_by('-opened_at').first()
                 sale, _ = process_sale_transaction(
                     cashier=cashier, location=location,
                     items_data=payload.get('items', []),
@@ -214,8 +225,8 @@ class OfflineSalesSyncView(APIView):
                     notes='Offline till sale',
                     discount_amount=payload.get('discount_amount', '0'),
                     sale_type=payload.get('sale_type', 'RETAIL'),
+                    cash_session=cash_session,
                 )
-                timestamp = parse_datetime(str(payload.get('timestamp', '')))
                 if timestamp and sale.client_created_at is None:
                     Sale.objects.filter(pk=sale.pk).update(client_created_at=timestamp)
                 accepted.append(client_uuid)
