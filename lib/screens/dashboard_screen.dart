@@ -80,6 +80,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   double get _grossMargin => _netSales > 0 ? (_grossProfit / _netSales * 100) : 0;
   int get _lowStockCount => _scopedProducts.where((p) => p.isLowStock || p.isOutOfStock).length;
+
+  List<_TopSeller> get _topSellers {
+    final totals = <String, _TopSeller>{};
+    for (final sale in _scopedSales) {
+      for (final item in sale.items) {
+        final key = item.productId.isEmpty ? item.productName : item.productId;
+        final current = totals[key];
+        totals[key] = _TopSeller(
+          name: item.productName,
+          unit: item.unit,
+          quantity: (current?.quantity ?? 0) + item.quantity,
+          revenue: (current?.revenue ?? 0) + item.lineTotal,
+        );
+      }
+    }
+    final ranked = totals.values.toList()
+      ..sort((a, b) {
+        final quantityOrder = b.quantity.compareTo(a.quantity);
+        return quantityOrder != 0 ? quantityOrder : b.revenue.compareTo(a.revenue);
+      });
+    return ranked.take(5).toList();
+  }
   double get _expensesTotal => DummyData.expenses.where((e) {
         if (!_isInPeriod(e.date.toLocal(), _period, DateTime.now())) return false;
         if (_department == 'GROCERY') return e.allocation == 'Grocery';
@@ -285,6 +307,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
               const SizedBox(height: AppSpacing.lg),
 
               // ─── Stock Alerts & Recent Transactions ─────────
+              _TopSellingGoodsCard(
+                goods: _topSellers,
+                period: _period,
+                onViewSales: () => widget.onNavigate?.call(NavSection.sales),
+              ),
+              const SizedBox(height: AppSpacing.lg),
+
               LayoutBuilder(
                 builder: (context, box) {
                   if (box.maxWidth >= 840) {
@@ -324,6 +353,130 @@ class _DashboardScreenState extends State<DashboardScreen> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TopSeller {
+  const _TopSeller({
+    required this.name,
+    required this.unit,
+    required this.quantity,
+    required this.revenue,
+  });
+
+  final String name;
+  final String unit;
+  final double quantity;
+  final double revenue;
+}
+
+class _TopSellingGoodsCard extends StatelessWidget {
+  const _TopSellingGoodsCard({
+    required this.goods,
+    required this.period,
+    required this.onViewSales,
+  });
+
+  final List<_TopSeller> goods;
+  final String period;
+  final VoidCallback onViewSales;
+
+  @override
+  Widget build(BuildContext context) {
+    final highestQuantity = goods.isEmpty ? 1.0 : goods.first.quantity;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: AppColors.primary.withValues(alpha: 0.1),
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: const Icon(Icons.local_fire_department_outlined, color: AppColors.primary, size: 20),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('Top-selling goods', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700)),
+                      Text('Highest demand for $period', style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+                    ],
+                  ),
+                ),
+                TextButton(onPressed: onViewSales, child: const Text('View sales')),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (goods.isEmpty)
+              const EmptyState(icon: Icons.bar_chart_rounded, title: 'No goods sold in this period')
+            else
+              ...goods.indexed.map((entry) {
+                final rank = entry.$1 + 1;
+                final item = entry.$2;
+                final unit = item.unit.trim().isEmpty ? 'units' : item.unit;
+                return Container(
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: const BoxDecoration(border: Border(top: BorderSide(color: AppColors.borderLight))),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 30,
+                        height: 30,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: rank == 1 ? AppColors.warning.withValues(alpha: 0.16) : AppColors.backgroundAlt,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text('#$rank', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: rank == 1 ? AppColors.warning : AppColors.muted)),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(child: Text(item.name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700))),
+                                Text(Fmt.usd(item.revenue), style: AppText.money),
+                              ],
+                            ),
+                            const SizedBox(height: 5),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(4),
+                                    child: LinearProgressIndicator(
+                                      value: item.quantity / highestQuantity,
+                                      minHeight: 5,
+                                      color: AppColors.primary,
+                                      backgroundColor: AppColors.backgroundAlt,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Text('${Fmt.qty(item.quantity)} $unit sold', style: const TextStyle(fontSize: 11, color: AppColors.muted, fontWeight: FontWeight.w600)),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }),
+          ],
         ),
       ),
     );
