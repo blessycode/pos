@@ -13,6 +13,7 @@ from apps.accounts.serializers import (
     UserSerializer
 )
 from apps.core.permissions import IsManagerOrAdmin, IsAdministrator
+from apps.audit.models import AuditLog
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import connection, transaction
@@ -61,6 +62,22 @@ class PinLoginView(APIView):
         if user.default_location:
             refresh['location_id'] = str(user.default_location.id)
             refresh['location_code'] = user.default_location.code
+
+        forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR', '')
+        ip_address = forwarded_for.split(',')[0].strip() if forwarded_for else request.META.get('REMOTE_ADDR')
+        AuditLog.objects.create(
+            user=user,
+            action='USER_LOGIN',
+            entity_type='User',
+            entity_id=str(user.pk),
+            ip_address=ip_address or None,
+            details={
+                'role': user.role,
+                'method': 'pin',
+                'department': user.default_location.department if user.default_location else '',
+                'location': user.default_location.code if user.default_location else '',
+            },
+        )
 
         return Response({
             'access': str(refresh.access_token),

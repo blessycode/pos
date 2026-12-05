@@ -2,6 +2,7 @@ from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from django.contrib.auth import get_user_model
 from apps.locations.models import Location
+from apps.audit.models import AuditLog
 
 User = get_user_model()
 
@@ -19,6 +20,19 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
 
     def validate(self, attrs):
         data = super().validate(attrs)
+        request = self.context.get('request')
+        forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR', '') if request else ''
+        ip_address = forwarded_for.split(',')[0].strip() if forwarded_for else (
+            request.META.get('REMOTE_ADDR') if request else None
+        )
+        AuditLog.objects.create(
+            user=self.user,
+            action='USER_LOGIN',
+            entity_type='User',
+            entity_id=str(self.user.pk),
+            ip_address=ip_address or None,
+            details={'role': self.user.role, 'method': 'password'},
+        )
         data['user'] = {
             'id': str(self.user.id),
             'username': self.user.username,

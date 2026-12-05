@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../core/dummy_data.dart';
+import '../core/api_service.dart';
 import '../widgets/shared.dart';
 
 class AuditScreen extends StatefulWidget {
@@ -12,6 +13,28 @@ class AuditScreen extends StatefulWidget {
 class _AuditScreenState extends State<AuditScreen> {
   String _query = '';
   String _moduleFilter = 'All';
+  bool _loading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  Future<void> _refresh() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      await ApiService.instance.refreshAuditLogs();
+    } on ApiException catch (error) {
+      _error = error.message;
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
 
   List<AuditLog> get _filtered {
     return DummyData.auditLogs.where((a) {
@@ -35,12 +58,14 @@ class _AuditScreenState extends State<AuditScreen> {
         _ => Icons.history_outlined,
       };
 
-  Color _actionColor(String action) => switch (action) {
-        'Created' || 'Opened' => AppColors.success,
-        'Adjusted' || 'Updated' => AppColors.warning,
-        'Closed' => AppColors.info,
-        _ => AppColors.muted,
-      };
+  Color _actionColor(String action) {
+    final value = action.toLowerCase();
+    if (value.contains('created') || value.contains('opened') || value.contains('process sale')) return AppColors.success;
+    if (value.contains('updated') || value.contains('adjust') || value.contains('stock change')) return AppColors.warning;
+    if (value.contains('closed')) return AppColors.info;
+    if (value.contains('deleted') || value.contains('refund') || value.contains('deactiv')) return AppColors.error;
+    return AppColors.muted;
+  }
 
   void _openDetails(AuditLog a) {
     showAppSheetOrDialog<void>(
@@ -114,7 +139,7 @@ class _AuditScreenState extends State<AuditScreen> {
                   SingleChildScrollView(
                     scrollDirection: Axis.horizontal,
                     child: Row(
-                      children: ['All', 'Sales', 'Inventory', 'Cash Session', 'Settings'].map((m) {
+                      children: ['All', 'Sales', 'Inventory', 'Cash Session', 'Operations', 'Settings'].map((m) {
                         final active = _moduleFilter == m;
                         return Padding(
                           padding: const EdgeInsets.only(right: 6),
@@ -129,6 +154,22 @@ class _AuditScreenState extends State<AuditScreen> {
                         );
                       }).toList(),
                     ),
+                  ),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      if (_error != null)
+                        Expanded(child: Text(_error!, style: const TextStyle(fontSize: 11, color: AppColors.error)))
+                      else
+                        const Spacer(),
+                      TextButton.icon(
+                        onPressed: _loading ? null : _refresh,
+                        icon: _loading
+                            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.refresh, size: 16),
+                        label: Text(_loading ? 'Loading' : 'Refresh'),
+                      ),
+                    ],
                   ),
                 ],
               ),

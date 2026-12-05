@@ -190,11 +190,28 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
   String _range = 'This week';
   String _dept = 'All';
 
+  bool _inSelectedRange(DateTime value) {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final (start, end) = switch (_range) {
+      'Today' => (today, today.add(const Duration(days: 1))),
+      'Yesterday' => (today.subtract(const Duration(days: 1)), today),
+      'This month' => (DateTime(now.year, now.month), DateTime(now.year, now.month + 1)),
+      _ => (
+          today.subtract(Duration(days: now.weekday - 1)),
+          today.add(Duration(days: 8 - now.weekday)),
+        ),
+    };
+    final local = value.toLocal();
+    return !local.isBefore(start) && local.isBefore(end);
+  }
+
   @override
   Widget build(BuildContext context) {
     final sales = DummyData.sales.where((s) {
       if (s.status != 'completed') return false;
       if (_dept != 'All' && s.department != _dept) return false;
+      if (!_inSelectedRange(s.dateTime)) return false;
       return true;
     }).toList();
     final totalRev = sales.fold(0.0, (s, x) => s + x.total);
@@ -237,7 +254,7 @@ class _ReportDetailScreenState extends State<ReportDetailScreen> {
                   scrollDirection: Axis.horizontal,
                   child: Row(
                     children: [
-                      ...['Today', 'This week', 'This month'].map((r) {
+                      ...['Today', 'Yesterday', 'This week', 'This month'].map((r) {
                         final active = _range == r;
                         return Padding(
                           padding: const EdgeInsets.only(right: 6),

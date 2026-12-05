@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'dummy_data.dart';
+import 'formatters.dart';
 import 'offline_store.dart';
 
 class ApiException implements Exception {
@@ -324,6 +325,64 @@ class ApiService {
         );
       }).toList();
     }
+  }
+
+  Future<void> refreshAuditLogs() async {
+    final rows = await _all('/audit-logs/');
+    DummyData.auditLogs = rows.map((row) {
+      final details = Map<String, dynamic>.from(row['details'] as Map? ?? const {});
+      final entity = row['entity_type']?.toString() ?? 'System';
+      final rawAction = row['action']?.toString() ?? 'EVENT';
+      final action = rawAction
+          .split('_')
+          .where((part) => part.isNotEmpty)
+          .map((part) => '${part[0]}${part.substring(1).toLowerCase()}')
+          .join(' ');
+      final module = switch (entity.toLowerCase()) {
+        'sale' || 'payment' => 'Sales',
+        'inventory' || 'product' || 'purchase' || 'stockmovement' || 'stocktransfer' => 'Inventory',
+        'cashsession' => 'Cash Session',
+        'exchangerate' || 'user' => 'Settings',
+        _ => 'Operations',
+      };
+      final departmentValue = details['department']?.toString() ??
+          details['location']?.toString() ??
+          details['location_code']?.toString() ??
+          '';
+      final upperDepartment = departmentValue.toUpperCase();
+      final department = upperDepartment.contains('GROC')
+          ? 'Grocery'
+          : upperDepartment.contains('BUTCH')
+              ? 'Butchery'
+              : 'All';
+      final reference = details['receipt_number']?.toString() ??
+          details['reference']?.toString() ??
+          details['sku']?.toString() ??
+          row['entity_id']?.toString() ??
+          '';
+      final detailText = details.isEmpty
+          ? '$action on $entity'
+          : details.entries.map((entry) {
+              final label = entry.key.replaceAll('_', ' ');
+              final value = entry.value is Map || entry.value is List
+                  ? jsonEncode(entry.value)
+                  : entry.value.toString();
+              return '$label: $value';
+            }).join(' · ');
+      final createdAt = DateTime.tryParse(row['created_at']?.toString() ?? '');
+      return AuditLog(
+        id: row['id']?.toString() ?? '',
+        timestamp: createdAt == null ? '' : Fmt.dateTime(createdAt.toLocal()),
+        userName: row['user_name']?.toString().trim().isNotEmpty == true
+            ? row['user_name'].toString()
+            : 'System',
+        module: module,
+        action: action,
+        department: department,
+        reference: reference,
+        details: detailText,
+      );
+    }).toList();
   }
 
   Future<void> createCashier({

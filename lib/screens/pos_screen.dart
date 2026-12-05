@@ -6,6 +6,7 @@ import '../core/theme.dart';
 import '../core/dummy_data.dart';
 import '../core/formatters.dart';
 import '../core/api_service.dart';
+import '../core/offline_store.dart';
 import '../widgets/shared.dart';
 import 'receipt_screen.dart';
 import 'login_screen.dart';
@@ -30,6 +31,23 @@ class _PosScreenState extends State<PosScreen> {
   final List<HeldSale> _heldSales = [];
   bool _showMobileCart = false;
   final _searchFocus = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _loadHeldSales();
+  }
+
+  Future<void> _loadHeldSales() async {
+    await OfflineStore.instance.loadProducts();
+    final held = await OfflineStore.instance.loadHeldSales();
+    if (!mounted) return;
+    setState(() {
+      _heldSales
+        ..clear()
+        ..addAll(held);
+    });
+  }
 
   bool get _isGrocery => _department == 'GROCERY';
   Color get _accent => _isGrocery ? AppColors.grocery : AppColors.butchery;
@@ -352,7 +370,7 @@ class _PosScreenState extends State<PosScreen> {
     );
   }
 
-  void _holdSale() {
+  Future<void> _holdSale() async {
     if (_cart.isEmpty) return;
     final held = HeldSale(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
@@ -365,6 +383,8 @@ class _PosScreenState extends State<PosScreen> {
       saleType: _saleType,
       discountPercent: _discountPercent,
     );
+    await OfflineStore.instance.saveHeldSale(held);
+    if (!mounted) return;
     setState(() {
       _heldSales.add(held);
       _cart.clear();
@@ -431,10 +451,23 @@ class _PosScreenState extends State<PosScreen> {
                           style: const TextStyle(fontSize: 11),
                         ),
                         trailing: ElevatedButton(
-                          onPressed: () {
+                          onPressed: () async {
+                            if (_cart.isNotEmpty) {
+                              Navigator.pop(ctx);
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Hold or clear the current sale before recalling another one.'),
+                                  backgroundColor: AppColors.warning,
+                                ),
+                              );
+                              return;
+                            }
+                            await OfflineStore.instance.deleteHeldSale(h.id);
+                            if (!mounted || !ctx.mounted) return;
                             setState(() {
                               _cart.clear();
                               _cart.addAll(h.items);
+                              _department = h.department;
                               _saleType = h.saleType;
                               _discountPercent = h.discountPercent;
                               _selectedCustomerName =

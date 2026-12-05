@@ -19,7 +19,7 @@ class OfflineStore {
     final root = await getDatabasesPath();
     _database = await openDatabase(
       path.join(root, 'primechoice_till.db'),
-      version: 2,
+      version: 3,
       onCreate: (db, _) async {
         await db.execute('''CREATE TABLE cashiers(
           user_id TEXT PRIMARY KEY, username TEXT NOT NULL, name TEXT NOT NULL,
@@ -34,6 +34,8 @@ class OfflineStore {
           uuid TEXT PRIMARY KEY, payload TEXT NOT NULL,
           sync_status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL,
           last_error TEXT)''');
+        await db.execute('''CREATE TABLE held_sales(
+          id TEXT PRIMARY KEY, payload TEXT NOT NULL, held_at TEXT NOT NULL)''');
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
@@ -46,6 +48,10 @@ class OfflineStore {
               "ALTER TABLE cashiers ADD COLUMN pin_encoding TEXT NOT NULL DEFAULT 'hex'",
             );
           }
+        }
+        if (oldVersion < 3) {
+          await db.execute('''CREATE TABLE held_sales(
+            id TEXT PRIMARY KEY, payload TEXT NOT NULL, held_at TEXT NOT NULL)''');
         }
       },
     );
@@ -217,6 +223,68 @@ class OfflineStore {
               jsonDecode(row['payload'].toString()) as Map<String, dynamic>,
         )
         .toList();
+  }
+
+  Future<void> saveHeldSale(HeldSale sale) async {
+    final payload = {
+      'id': sale.id,
+      'held_at': sale.heldAt.toUtc().toIso8601String(),
+      'customer_name': sale.customerName,
+      'customer_id': sale.customerId,
+      'department': sale.department,
+      'total': sale.total,
+      'sale_type': sale.saleType,
+      'discount_percent': sale.discountPercent,
+      'items': sale.items
+          .map((item) => {
+                'product_id': item.product.id,
+                'quantity': item.quantity,
+                'unit_price': item.unitPrice,
+              })
+          .toList(),
+    };
+    await (await database).insert(
+      'held_sales',
+      {'id': sale.id, 'payload': jsonEncode(payload), 'held_at': payload['held_at']},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<List<HeldSale>> loadHeldSales() async {
+    final rows = await (await database).query('held_sales', orderBy: 'held_at DESC');
+    final products = {for (final product in DummyData.products) product.id: product};
+    final sales = <HeldSale>[];
+    for (final row in rows) {
+      final data = jsonDecode(row['payload'].toString()) as Map<String, dynamic>;
+      final items = <CartItem>[];
+      for (final raw in data['items'] as List? ?? const []) {
+        final item = Map<String, dynamic>.from(raw as Map);
+        final product = products[item['product_id']?.toString()];
+        if (product == null) continue;
+        items.add(CartItem(
+          product: product,
+          quantity: _number(item['quantity']),
+          unitPrice: _number(item['unit_price']),
+        ));
+      }
+      if (items.isEmpty) continue;
+      sales.add(HeldSale(
+        id: data['id'].toString(),
+        heldAt: DateTime.parse(data['held_at'].toString()).toLocal(),
+        customerName: data['customer_name']?.toString(),
+        customerId: data['customer_id']?.toString(),
+        items: items,
+        department: data['department'].toString(),
+        total: _number(data['total']),
+        saleType: data['sale_type']?.toString() ?? 'RETAIL',
+        discountPercent: _number(data['discount_percent']),
+      ));
+    }
+    return sales;
+  }
+
+  Future<void> deleteHeldSale(String id) async {
+    await (await database).delete('held_sales', where: 'id = ?', whereArgs: [id]);
   }
 
   Future<void> markSynced(Iterable<String> ids) async {
