@@ -1,6 +1,8 @@
 import io
 import csv
+from pathlib import Path
 from decimal import Decimal
+from django.conf import settings
 from django.http import HttpResponse
 from rest_framework.views import APIView
 from apps.core.permissions import IsManagerOrAdmin
@@ -10,7 +12,7 @@ from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from reportlab.lib.units import mm
 from reportlab.lib.colors import HexColor, white
 from reportlab.pdfgen import canvas
-from reportlab.lib.utils import simpleSplit
+from reportlab.lib.utils import ImageReader, simpleSplit
 
 from apps.sales.models import Sale, SaleItem
 from apps.inventory.models import Inventory
@@ -191,9 +193,15 @@ class ExportReceiptPdfView(APIView):
         divider()
         add('Thank you for shopping with us!', bold=True, size=7.5, gap=0)
 
-        location_lines = simpleSplit(sale.location.name, 'Helvetica-Bold', 8, text_width - 8 * mm)
-        address_lines = simpleSplit(sale.location.address or 'Harare, Zimbabwe', 'Helvetica', 7, text_width - 8 * mm)
-        header_height = (25 + (len(location_lines) + len(address_lines)) * 3.5) * mm
+        location_lines = simpleSplit('MAIN BRANCH', 'Helvetica-Bold', 8, text_width - 8 * mm)
+        address_lines = simpleSplit(
+            '2359 Kuwadzana 4 55th Street',
+            'Helvetica',
+            7,
+            text_width - 8 * mm,
+        )
+        phone_lines = simpleSplit('Tel: +263 77 460 5197', 'Helvetica', 7, text_width - 8 * mm)
+        header_height = (43 + (len(location_lines) + len(address_lines) + len(phone_lines)) * 3.5) * mm
         body_height = sum(
             len(row[1]) * row[3] * 1.45 if row[0] == 'text'
             else row[1] if row[0] == 'space'
@@ -203,13 +211,35 @@ class ExportReceiptPdfView(APIView):
         height = max(75 * mm, header_height + body_height + 12 * mm)
         buffer = io.BytesIO()
         pdf = canvas.Canvas(buffer, pagesize=(width, height), pageCompression=1)
-        pdf.setFillColor(HexColor('#075b38'))
-        pdf.roundRect(left, height - header_height - 3 * mm, text_width, header_height, 2 * mm, fill=1, stroke=0)
         pdf.setFillColor(white)
+        pdf.setStrokeColor(HexColor('#d1d5db'))
+        pdf.roundRect(left, height - header_height - 3 * mm, text_width, header_height, 2 * mm, fill=1, stroke=1)
+
+        logo_path = Path(settings.BASE_DIR).parent / 'assets' / 'images' / 'primechoice.jpg'
+        if logo_path.exists():
+            logo = ImageReader(str(logo_path))
+            logo_width = 22 * mm
+            logo_height = 15 * mm
+            pdf.drawImage(
+                logo,
+                (width - logo_width) / 2,
+                height - 20 * mm,
+                width=logo_width,
+                height=logo_height,
+                preserveAspectRatio=True,
+                anchor='c',
+                mask='auto',
+            )
+
+        pdf.setFillColor(HexColor('#111827'))
         pdf.setFont('Helvetica-Bold', 14)
-        pdf.drawCentredString(width / 2, height - 11 * mm, 'PRIME CHOICE')
+        pdf.drawCentredString(width / 2, height - 26 * mm, 'PRIME CHOICE')
+        pdf.setFillColor(HexColor('#6b7280'))
+        pdf.setFont('Helvetica-Bold', 6.5)
+        pdf.drawCentredString(width / 2, height - 30 * mm, 'GROCERY  |  BUTCHERY  |  RETAIL')
+        pdf.setFillColor(HexColor('#111827'))
         pdf.setFont('Helvetica-Bold', 8)
-        y = height - 17 * mm
+        y = height - 35 * mm
         for line in location_lines:
             pdf.drawCentredString(width / 2, y, line)
             y -= 3.5 * mm
@@ -217,9 +247,9 @@ class ExportReceiptPdfView(APIView):
         for line in address_lines:
             pdf.drawCentredString(width / 2, y, line)
             y -= 3.5 * mm
-        y -= 1 * mm
-        pdf.setFont('Helvetica-Bold', 7)
-        pdf.drawCentredString(width / 2, y, f'{sale.location.get_department_display().upper()}  |  HARARE')
+        for line in phone_lines:
+            pdf.drawCentredString(width / 2, y, line)
+            y -= 3.5 * mm
         y = height - header_height - 7 * mm
         for row in rows:
             if row[0] == 'space':

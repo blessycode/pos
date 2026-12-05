@@ -1,17 +1,14 @@
 import 'package:flutter/material.dart';
+import 'package:file_saver/file_saver.dart';
 import 'package:printing/printing.dart';
-import '../core/api_service.dart';
-import '../core/file_export_service.dart';
+
 import '../core/theme.dart';
 import '../core/dummy_data.dart';
 import '../core/formatters.dart';
+import '../core/receipt_pdf_service.dart';
 
 class ReceiptScreen extends StatelessWidget {
-  const ReceiptScreen({
-    super.key,
-    required this.sale,
-    required this.onNewSale,
-  });
+  const ReceiptScreen({super.key, required this.sale, required this.onNewSale});
 
   final Sale sale;
   final VoidCallback onNewSale;
@@ -19,13 +16,16 @@ class ReceiptScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isGrocery = sale.department == 'GROCERY';
-    final deptLabel = isGrocery ? 'GROCERY BRANCH' : 'BUTCHERY BRANCH';
+    const branchLabel = 'MAIN BRANCH';
     final accent = isGrocery ? AppColors.grocery : AppColors.butchery;
 
     return Scaffold(
       backgroundColor: const Color(0xFFE8ECE9),
       appBar: AppBar(
-        title: const Text('Sale Receipt', style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17)),
+        title: const Text(
+          'Sale Receipt',
+          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 17),
+        ),
         backgroundColor: Colors.white,
         foregroundColor: AppColors.ink,
         elevation: 0,
@@ -51,7 +51,10 @@ class ReceiptScreen extends StatelessWidget {
               ),
               onPressed: onNewSale,
               icon: const Icon(Icons.add, size: 16),
-              label: const Text('New Sale', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+              label: const Text(
+                'New Sale',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -92,7 +95,10 @@ class ReceiptScreen extends StatelessWidget {
                             child: Column(
                               children: [
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: Colors.white,
                                     borderRadius: BorderRadius.circular(10),
@@ -102,7 +108,11 @@ class ReceiptScreen extends StatelessWidget {
                                     'assets/images/primechoice.jpg',
                                     height: 54,
                                     fit: BoxFit.contain,
-                                    errorBuilder: (_, _, _) => Icon(Icons.storefront_rounded, color: accent, size: 32),
+                                    errorBuilder: (_, _, _) => Icon(
+                                      Icons.storefront_rounded,
+                                      color: accent,
+                                      size: 32,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(height: 10),
@@ -125,7 +135,7 @@ class ReceiptScreen extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 4),
                                 const Text(
-                                  '148 Sam Nujoma St, Harare, Zimbabwe\nTel: +263 24 275 8890 | VAT: 10048291',
+                                  '2359 Kuwadzana 4 55th Street\nTel: +263 77 460 5197',
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontSize: 9.5,
@@ -135,13 +145,16 @@ class ReceiptScreen extends StatelessWidget {
                                 ),
                                 const SizedBox(height: 6),
                                 Container(
-                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 3,
+                                  ),
                                   decoration: BoxDecoration(
                                     color: accent.withValues(alpha: 0.1),
                                     borderRadius: BorderRadius.circular(6),
                                   ),
                                   child: Text(
-                                    deptLabel,
+                                    branchLabel,
                                     style: TextStyle(
                                       fontSize: 9,
                                       fontWeight: FontWeight.w900,
@@ -160,8 +173,14 @@ class ReceiptScreen extends StatelessWidget {
 
                           // Metadata
                           _ReceiptMetaRow('Receipt #', sale.receiptNumber),
-                          _ReceiptMetaRow('Date & Time', Fmt.dateTime(sale.dateTime)),
-                          _ReceiptMetaRow('Cashier / Till', '${sale.cashierName} (${sale.tillNumber})'),
+                          _ReceiptMetaRow(
+                            'Date & Time',
+                            Fmt.dateTime(sale.dateTime),
+                          ),
+                          _ReceiptMetaRow(
+                            'Cashier / Till',
+                            '${sale.cashierName} (${sale.tillNumber})',
+                          ),
                           _ReceiptMetaRow('Customer', sale.customerName),
                           _ReceiptMetaRow('Sale Type', sale.saleType),
 
@@ -172,54 +191,92 @@ class ReceiptScreen extends StatelessWidget {
                           // Column Headers
                           const Row(
                             children: [
-                              Expanded(flex: 5, child: Text('ITEM / DESC', style: _headerStyle)),
-                              Expanded(flex: 2, child: Text('QTY', textAlign: TextAlign.center, style: _headerStyle)),
-                              Expanded(flex: 3, child: Text('PRICE', textAlign: TextAlign.right, style: _headerStyle)),
-                              Expanded(flex: 3, child: Text('TOTAL', textAlign: TextAlign.right, style: _headerStyle)),
+                              Expanded(
+                                flex: 5,
+                                child: Text('ITEM / DESC', style: _headerStyle),
+                              ),
+                              Expanded(
+                                flex: 2,
+                                child: Text(
+                                  'QTY',
+                                  textAlign: TextAlign.center,
+                                  style: _headerStyle,
+                                ),
+                              ),
+                              Expanded(
+                                flex: 3,
+                                child: Text(
+                                  'PRICE',
+                                  textAlign: TextAlign.right,
+                                  style: _headerStyle,
+                                ),
+                              ),
+                              Expanded(
+                                flex: 3,
+                                child: Text(
+                                  'TOTAL',
+                                  textAlign: TextAlign.right,
+                                  style: _headerStyle,
+                                ),
+                              ),
                             ],
                           ),
                           const SizedBox(height: 6),
 
                           // Item Lines
-                          ...sale.items.map((item) => Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Expanded(
-                                  flex: 5,
-                                  child: Text(
-                                    item.productName,
-                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                          ...sale.items.map(
+                            (item) => Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    flex: 5,
+                                    child: Text(
+                                      item.productName,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                                Expanded(
-                                  flex: 2,
-                                  child: Text(
-                                    '${Fmt.qty(item.quantity, isWeighed: item.unit.toLowerCase() == "kg")} ${item.unit}',
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(fontSize: 10, color: AppColors.muted),
+                                  Expanded(
+                                    flex: 2,
+                                    child: Text(
+                                      '${Fmt.qty(item.quantity, isWeighed: item.unit.toLowerCase() == "kg")} ${item.unit}',
+                                      textAlign: TextAlign.center,
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                                Expanded(
-                                  flex: 3,
-                                  child: Text(
-                                    Fmt.usd(item.unitPrice),
-                                    textAlign: TextAlign.right,
-                                    style: const TextStyle(fontSize: 10, color: AppColors.muted),
+                                  Expanded(
+                                    flex: 3,
+                                    child: Text(
+                                      Fmt.usd(item.unitPrice),
+                                      textAlign: TextAlign.right,
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                                Expanded(
-                                  flex: 3,
-                                  child: Text(
-                                    Fmt.usd(item.lineTotal),
-                                    textAlign: TextAlign.right,
-                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                                  Expanded(
+                                    flex: 3,
+                                    child: Text(
+                                      Fmt.usd(item.lineTotal),
+                                      textAlign: TextAlign.right,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
                             ),
-                          )),
+                          ),
 
                           const SizedBox(height: 10),
                           const _DashedLine(),
@@ -228,31 +285,62 @@ class ReceiptScreen extends StatelessWidget {
                           // Totals
                           _ReceiptTotalRow('Subtotal', Fmt.usd(sale.subtotal)),
                           if (sale.discount > 0)
-                            _ReceiptTotalRow('Discount', '-${Fmt.usd(sale.discount)}', color: AppColors.error),
+                            _ReceiptTotalRow(
+                              'Discount',
+                              '-${Fmt.usd(sale.discount)}',
+                              color: AppColors.error,
+                            ),
                           if (sale.tax > 0)
-                            _ReceiptTotalRow('Tax (VAT 15%)', Fmt.usd(sale.tax)),
-                          
+                            _ReceiptTotalRow(
+                              'Tax (VAT 15%)',
+                              Fmt.usd(sale.tax),
+                            ),
+
                           const SizedBox(height: 6),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              const Text('TOTAL USD', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900)),
-                              Text(Fmt.usd(sale.total), style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+                              const Text(
+                                'TOTAL USD',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
+                              Text(
+                                Fmt.usd(sale.total),
+                                style: const TextStyle(
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w900,
+                                ),
+                              ),
                             ],
                           ),
 
-                          if (sale.zwgTotal != null || sale.exchangeRate != null) ...[
+                          if (sale.zwgTotal != null ||
+                              sale.exchangeRate != null) ...[
                             const SizedBox(height: 4),
                             Row(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Text(
                                   'EQUIV. ZWG (@ 1 USD = ${sale.exchangeRate?.toStringAsFixed(2) ?? "36.50"})',
-                                  style: const TextStyle(fontSize: 9.5, color: AppColors.muted, fontWeight: FontWeight.w700),
+                                  style: const TextStyle(
+                                    fontSize: 9.5,
+                                    color: AppColors.muted,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                                 Text(
-                                  Fmt.zwg(sale.zwgTotal ?? (sale.total * (sale.exchangeRate ?? 36.50))),
-                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800),
+                                  Fmt.zwg(
+                                    sale.zwgTotal ??
+                                        (sale.total *
+                                            (sale.exchangeRate ?? 36.50)),
+                                  ),
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                  ),
                                 ),
                               ],
                             ),
@@ -263,15 +351,20 @@ class ReceiptScreen extends StatelessWidget {
                           const SizedBox(height: 10),
 
                           // Payment Breakdown
-                          _ReceiptTotalRow('Payment Method', sale.paymentMethod),
-                          if (sale.tenderedAmount != null && sale.tenderedAmount! > 0)
+                          _ReceiptTotalRow(
+                            'Payment Method',
+                            sale.paymentMethod,
+                          ),
+                          if (sale.tenderedAmount != null &&
+                              sale.tenderedAmount! > 0)
                             _ReceiptTotalRow(
                               'Amount Tendered',
                               sale.paymentMethod == 'Cash ZWG'
                                   ? 'ZWG ${sale.tenderedAmount!.toStringAsFixed(2)}'
                                   : Fmt.usd(sale.tenderedAmount!),
                             ),
-                          if (sale.changeAmount != null && sale.changeAmount! >= 0)
+                          if (sale.changeAmount != null &&
+                              sale.changeAmount! >= 0)
                             _ReceiptTotalRow(
                               'Change Returned',
                               sale.paymentMethod == 'Cash ZWG'
@@ -297,12 +390,19 @@ class ReceiptScreen extends StatelessWidget {
                                   ),
                                   child: Row(
                                     mainAxisAlignment: MainAxisAlignment.center,
-                                    children: List.generate(42, (i) => Container(
-                                      margin: const EdgeInsets.symmetric(horizontal: 1.2),
-                                      width: (i % 3 == 0) ? 2.5 : (i % 2 == 0 ? 1.5 : 1.0),
-                                      height: 28,
-                                      color: Colors.black87,
-                                    )),
+                                    children: List.generate(
+                                      42,
+                                      (i) => Container(
+                                        margin: const EdgeInsets.symmetric(
+                                          horizontal: 1.2,
+                                        ),
+                                        width: (i % 3 == 0)
+                                            ? 2.5
+                                            : (i % 2 == 0 ? 1.5 : 1.0),
+                                        height: 28,
+                                        color: Colors.black87,
+                                      ),
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(height: 4),
@@ -353,7 +453,10 @@ class ReceiptScreen extends StatelessWidget {
                   OutlinedButton.icon(
                     style: OutlinedButton.styleFrom(
                       backgroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 14,
+                      ),
                     ),
                     onPressed: () => Navigator.pop(context),
                     icon: const Icon(Icons.arrow_back, size: 16),
@@ -363,7 +466,10 @@ class ReceiptScreen extends StatelessWidget {
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: accent,
-                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 24,
+                        vertical: 14,
+                      ),
                     ),
                     onPressed: onNewSale,
                     icon: const Icon(Icons.point_of_sale, size: 18),
@@ -380,21 +486,50 @@ class ReceiptScreen extends StatelessWidget {
 
   Future<void> _downloadPdf(BuildContext context) async {
     try {
-      await FileExportService.saveReceiptPdf(sale.receiptNumber);
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Receipt PDF saved.'), backgroundColor: AppColors.primary));
-    } on ApiException catch (error) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message), backgroundColor: AppColors.error));
+      final bytes = await ReceiptPdfService.build(sale);
+      await FileSaver.instance.saveFile(
+        name: 'receipt_${sale.receiptNumber}',
+        bytes: bytes,
+        fileExtension: 'pdf',
+        mimeType: MimeType.pdf,
+      );
+      if (context.mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Receipt PDF saved.'),
+            backgroundColor: AppColors.primary,
+          ),
+        );
+    } catch (error) {
+      if (context.mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+              content: Text('Could not save receipt: $error'),
+            backgroundColor: AppColors.error,
+          ),
+        );
     }
   }
 
   Future<void> _printReceipt(BuildContext context) async {
     try {
-      final bytes = await ApiService.instance.downloadReceiptPdf(sale.receiptNumber);
-      await Printing.layoutPdf(name: 'PrimeChoice ${sale.receiptNumber}', onLayout: (_) async => bytes);
-    } on ApiException catch (error) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.message), backgroundColor: AppColors.error));
+      final info = await Printing.info();
+      if (!info.canPrint) {
+        throw StateError('No Android print service is available. Enable your Bluetooth printer app\'s Print Service in Android Settings.');
+      }
+      final bytes = await ReceiptPdfService.build(sale);
+      await Printing.layoutPdf(
+        name: 'PrimeChoice ${sale.receiptNumber}',
+        onLayout: (_) async => bytes,
+      );
     } catch (error) {
-      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Printing failed: $error'), backgroundColor: AppColors.error));
+      if (context.mounted)
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Printing failed: $error'),
+            backgroundColor: AppColors.error,
+          ),
+        );
     }
   }
 
@@ -407,7 +542,10 @@ class ReceiptScreen extends StatelessWidget {
           children: [
             Icon(Icons.print_rounded, color: AppColors.primary),
             SizedBox(width: 10),
-            Text('Thermal Printer', style: TextStyle(fontWeight: FontWeight.w900)),
+            Text(
+              'Thermal Printer',
+              style: TextStyle(fontWeight: FontWeight.w900),
+            ),
           ],
         ),
         content: Column(
@@ -427,11 +565,19 @@ class ReceiptScreen extends StatelessWidget {
               ),
               child: Row(
                 children: [
-                  const Icon(Icons.check_circle_outline, color: AppColors.primary, size: 20),
+                  const Icon(
+                    Icons.check_circle_outline,
+                    color: AppColors.primary,
+                    size: 20,
+                  ),
                   const SizedBox(width: 8),
                   Text(
                     '${sale.receiptNumber} · 1 Copy queued',
-                    style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: AppColors.primary),
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 12,
+                      color: AppColors.primary,
+                    ),
                   ),
                 ],
               ),
@@ -466,15 +612,26 @@ class _ReceiptMetaRow extends StatelessWidget {
     child: Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: const TextStyle(fontSize: 10, color: AppColors.muted)),
-        Text(value, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700)),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 10, color: AppColors.muted),
+        ),
+        Text(
+          value,
+          style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+        ),
       ],
     ),
   );
 }
 
 class _ReceiptTotalRow extends StatelessWidget {
-  const _ReceiptTotalRow(this.label, this.value, {this.color, this.bold = false});
+  const _ReceiptTotalRow(
+    this.label,
+    this.value, {
+    this.color,
+    this.bold = false,
+  });
   final String label, value;
   final Color? color;
   final bool bold;
@@ -523,7 +680,9 @@ class _DashedLine extends StatelessWidget {
           return const SizedBox(
             width: dashWidth,
             height: 1,
-            child: DecoratedBox(decoration: BoxDecoration(color: Color(0xFFCCD6D0))),
+            child: DecoratedBox(
+              decoration: BoxDecoration(color: Color(0xFFCCD6D0)),
+            ),
           );
         }),
       );
@@ -539,17 +698,20 @@ class _PerforatedEdge extends StatelessWidget {
   Widget build(BuildContext context) => SizedBox(
     height: 10,
     child: Row(
-      children: List.generate(38, (i) => Expanded(
-        child: Container(
-          decoration: BoxDecoration(
-            color: const Color(0xFFE8ECE9),
-            borderRadius: BorderRadius.vertical(
-              bottom: isTop ? const Radius.circular(5) : Radius.zero,
-              top: !isTop ? const Radius.circular(5) : Radius.zero,
+      children: List.generate(
+        38,
+        (i) => Expanded(
+          child: Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFFE8ECE9),
+              borderRadius: BorderRadius.vertical(
+                bottom: isTop ? const Radius.circular(5) : Radius.zero,
+                top: !isTop ? const Radius.circular(5) : Radius.zero,
+              ),
             ),
           ),
         ),
-      )),
+      ),
     ),
   );
 }

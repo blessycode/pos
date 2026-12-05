@@ -13,9 +13,9 @@ from apps.customers.models import Customer
 from apps.core.models import current_exchange_rate
 
 def generate_receipt_number(location):
-    date_str = timezone.now().strftime('%Y%m%d')
+    date_str = timezone.now().strftime('%y%m%d')
     short_uuid = uuid.uuid4().hex[:6].upper()
-    return f"RCP-{location.code[:4]}-{date_str}-{short_uuid}"
+    return f"RCP-{date_str}-{short_uuid}"
 
 @transaction.atomic
 def process_sale_transaction(

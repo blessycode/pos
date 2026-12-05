@@ -1,6 +1,6 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'dummy_data.dart';
@@ -35,15 +35,11 @@ class ApiService {
     final payload = operator
         ? {'operator_id': identifier, 'pin': secret}
         : {'username': identifier, 'password': secret};
-    final connections = await Connectivity().checkConnectivity();
-    if (operator && connections.contains(ConnectivityResult.none)) {
-      return _loginCachedCashier(identifier, secret);
-    }
     Map<String, dynamic> data;
     try {
       data = await _send(
         'POST', endpoint, body: payload, authenticated: false,
-        timeout: const Duration(seconds: 5),
+        timeout: const Duration(seconds: 15),
       ) as Map<String, dynamic>;
     } on ApiException catch (error) {
       if (operator && error.statusCode == 0) {
@@ -60,10 +56,20 @@ class ApiService {
       _storage.write(key: _accessKey, value: _accessToken),
       _storage.write(key: _refreshKey, value: _refreshToken),
     ]);
-    final user = await loadCurrentUser();
+    final loginUser = data['user'];
+    final user = operator && loginUser is Map
+        ? await _useUserData(Map<String, dynamic>.from(loginUser))
+        : await loadCurrentUser();
+    unawaited(_finishLoginInBackground(user));
+    return user;
+  }
+
+  Future<void> _finishLoginInBackground(AppUser user) async {
     if (user.isCashier) {
-      await refreshOfflineCache();
-      await OfflineStore.instance.loadProducts();
+      try {
+        await refreshOfflineCache();
+        await OfflineStore.instance.loadProducts();
+      } catch (_) {}
     }
     try { await refreshBusinessData(); } catch (_) {}
     if (user.isCashier) {
@@ -72,7 +78,6 @@ class ApiService {
         if (sync['pending'] == 0) await refreshOfflineCache();
       } catch (_) {}
     }
-    return user;
   }
 
   Future<AppUser> _loginCachedCashier(String identifier, String pin) async {
@@ -126,6 +131,10 @@ class ApiService {
 
   Future<AppUser> loadCurrentUser() async {
     final data = await _send('GET', '/auth/me/') as Map<String, dynamic>;
+    return _useUserData(data);
+  }
+
+  Future<AppUser> _useUserData(Map<String, dynamic> data) async {
     final location = data['default_location'] as Map<String, dynamic>?;
     final roleName = data['is_superuser'] == true
         ? 'ADMINISTRATOR'
