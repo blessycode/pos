@@ -1435,7 +1435,21 @@ class _PosHeaderState extends State<_PosHeader> {
       ),
       child: Row(
         children: [
-          const Icon(Icons.storefront_rounded, color: Colors.white, size: 22),
+          Badge(
+            isLabelVisible: widget.heldCount > 0,
+            label: Text('${widget.heldCount}'),
+            child: IconButton(
+              onPressed: widget.onHeldSales,
+              icon: const Icon(
+                Icons.storefront_rounded,
+                color: Colors.white,
+                size: 22,
+              ),
+              tooltip: 'View held sales',
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 32, minHeight: 40),
+            ),
+          ),
           if (!narrow) ...[
             const SizedBox(width: 10),
             Column(
