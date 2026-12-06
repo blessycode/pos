@@ -429,6 +429,7 @@ class DummyData {
   );
   static double? exchangeRate;
   static Map<String, String> locationIds = {};
+  static Map<String, String> locationsByName = {};
   static List<Category> categories = [];
   static List<Product> products = [];
   static List<Customer> customers = [];
@@ -468,6 +469,7 @@ class DummyData {
     currentUser = const AppUser(id: '', username: '', firstName: '', lastName: '', role: UserRole.cashier);
     exchangeRate = null;
     locationIds.clear();
+    locationsByName.clear();
     categories.clear(); products.clear(); customers.clear(); suppliers.clear();
     expenses.clear(); sales.clear(); cashSessions.clear(); cashiers.clear();
     purchases.clear(); transfers.clear(); auditLogs.clear();

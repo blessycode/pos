@@ -32,7 +32,7 @@ class Expense(UUIDModel, TimeStampedModel):
     title = models.CharField(max_length=200)
     amount = models.DecimalField(max_digits=18, decimal_places=4)
     payment_method = models.CharField(max_length=30, blank=True, default='')
-    date = models.DateField(default=timezone.now)
+    date = models.DateField(default=timezone.localdate)
     receipt_voucher = models.CharField(max_length=100, blank=True, default='')
     notes = models.TextField(blank=True, default='')
 

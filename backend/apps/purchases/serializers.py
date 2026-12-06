@@ -42,6 +42,7 @@ class PurchaseSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         items_data = self.context['request'].data.get('items', [])
+        validated_data.pop('items', None)
         date_str = timezone.now().strftime('%Y%m%d')
         short_id = uuid.uuid4().hex[:6].upper()
         po_number = f"PO-{date_str}-{short_id}"
@@ -54,7 +55,7 @@ class PurchaseSerializer(serializers.ModelSerializer):
             subtotal = (qty * cost).quantize(Decimal('0.0001'))
             total_cost += subtotal
             prepared_items.append({
-                'product_id': item['product_id'],
+                'product_id': item.get('product_id', item.get('product')),
                 'quantity_ordered': qty,
                 'unit_cost': cost,
                 'subtotal': subtotal

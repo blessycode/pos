@@ -153,13 +153,13 @@ class ProductViewSet(viewsets.ModelViewSet):
             product.save(update_fields=['is_active', 'updated_at'])
             AuditLog.objects.create(
                 user=request.user,
-                action='PRODUCT_ARCHIVED',
+                action='PRODUCT_REMOVED',
                 entity_type='Product',
                 entity_id=str(product.pk),
                 details={'name': product_name, 'department': product.department, 'reason': 'Existing transaction history'},
             )
             return Response({
-                'detail': f'{product_name} has transaction history, so it was archived and removed from sale.'
+                'detail': f'{product_name} was deleted from the product catalogue.'
             }, status=status.HTTP_200_OK)
 
 

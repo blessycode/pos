@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../core/dummy_data.dart';
 import '../core/formatters.dart';
+import '../core/api_service.dart';
 import '../widgets/shared.dart';
 
 class OperationsScreen extends StatefulWidget {
@@ -17,23 +18,44 @@ class _OperationsScreenState extends State<OperationsScreen> {
     final result = await showFormDialog(
       context,
       'Receive Supplier Purchase',
-      ['Supplier', 'Destination Location', 'Total Order Value (USD)', 'Item Count', 'Notes'],
-      dropdownFields: ['Supplier', 'Destination Location'],
+      ['Supplier', 'Destination Location', 'Product', 'Quantity', 'Unit Cost (USD)', 'Notes'],
+      dropdownFields: ['Supplier', 'Destination Location', 'Product'],
       dropdownOptions: {
         'Supplier': DummyData.suppliers.map((s) => s.name).toList(),
-        'Destination Location': ['Central Warehouse', 'Grocery Shop', 'Butchery Cold Room'],
+        'Destination Location': DummyData.locationsByName.keys.toList(),
+        'Product': DummyData.products.where((p) => p.isActive).map((p) => p.name).toList(),
       },
       saveLabel: 'Receive PO & Stock In',
     );
 
     if (result != null && result['Supplier']?.isNotEmpty == true) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Received PO and updated warehouse inventory levels'),
-          backgroundColor: AppColors.primary,
-        ),
-      );
+      final supplier = DummyData.suppliers.where((s) => s.name == result['Supplier']).firstOrNull;
+      final product = DummyData.products.where((p) => p.name == result['Product']).firstOrNull;
+      final locationId = DummyData.locationsByName[result['Destination Location']];
+      final quantity = double.tryParse(result['Quantity'] ?? '') ?? 0;
+      final unitCost = double.tryParse(result['Unit Cost (USD)'] ?? '') ?? 0;
+      if (supplier == null || product == null || locationId == null || quantity <= 0 || unitCost < 0) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Select a supplier, location and product, then enter a valid quantity and cost.'), backgroundColor: AppColors.error),
+        );
+        return;
+      }
+      try {
+        await ApiService.instance.receivePurchase(
+          supplierId: supplier.id, destinationLocationId: locationId,
+          productId: product.id, quantity: quantity, unitCost: unitCost,
+          notes: result['Notes'] ?? '',
+        );
+        if (!mounted) return;
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Purchase received and inventory updated'), backgroundColor: AppColors.primary),
+        );
+      } on ApiException catch (error) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message), backgroundColor: AppColors.error),
+        );
+      }
     }
   }
 
@@ -44,27 +66,39 @@ class _OperationsScreenState extends State<OperationsScreen> {
       ['Source Location', 'Destination Location', 'Product', 'Quantity'],
       dropdownFields: ['Source Location', 'Destination Location', 'Product'],
       dropdownOptions: {
-        'Source Location': ['Central Warehouse', 'Grocery Shop', 'Butchery'],
-        'Destination Location': ['Grocery Shop', 'Butchery', 'Central Warehouse'],
+        'Source Location': DummyData.locationsByName.keys.toList(),
+        'Destination Location': DummyData.locationsByName.keys.toList(),
         'Product': DummyData.products.where((p) => p.isActive).map((p) => p.name).toList(),
       },
       saveLabel: 'Dispatch & Receive',
     );
 
     if (result != null) {
-      if (!mounted) return;
-      if (result['Source Location'] == result['Destination Location']) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Source and destination must differ'), backgroundColor: AppColors.error),
+      final sourceId = DummyData.locationsByName[result['Source Location']];
+      final destinationId = DummyData.locationsByName[result['Destination Location']];
+      final product = DummyData.products.where((p) => p.name == result['Product']).firstOrNull;
+      final quantity = double.tryParse(result['Quantity'] ?? '') ?? 0;
+      if (sourceId == null || destinationId == null || product == null || quantity <= 0) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Select different locations, a product, and a valid quantity.'), backgroundColor: AppColors.error),
         );
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Stock transfer dispatched and received'),
-          backgroundColor: AppColors.primary,
-        ),
-      );
+      try {
+        await ApiService.instance.createAndReceiveTransfer(
+          sourceLocationId: sourceId, destinationLocationId: destinationId,
+          productId: product.id, quantity: quantity,
+        );
+        if (!mounted) return;
+        setState(() {});
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Stock transfer dispatched, received, and saved'), backgroundColor: AppColors.primary),
+        );
+      } on ApiException catch (error) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message), backgroundColor: AppColors.error),
+        );
+      }
     }
   }
 
@@ -94,7 +128,9 @@ class _OperationsScreenState extends State<OperationsScreen> {
               ('PROCUREMENT VALUE', Fmt.usd(DummyData.purchases.fold(0.0, (s, p) => s + p.total)), AppColors.primary),
             ]),
             const SizedBox(height: AppSpacing.md),
-            if (mobile)
+            if (DummyData.purchases.isEmpty)
+              const Card(child: EmptyState(icon: Icons.local_shipping_outlined, title: 'No purchases recorded'))
+            else if (mobile)
               ListView.separated(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
@@ -160,7 +196,9 @@ class _OperationsScreenState extends State<OperationsScreen> {
               ('COMPLETED', '${DummyData.transfers.where((t) => t.status == "Received").length}', AppColors.success),
             ]),
             const SizedBox(height: AppSpacing.md),
-            if (mobile)
+            if (DummyData.transfers.isEmpty)
+              const Card(child: EmptyState(icon: Icons.swap_horiz_rounded, title: 'No transfers recorded'))
+            else if (mobile)
               ListView.separated(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),

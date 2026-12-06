@@ -426,9 +426,37 @@ class _PosScreenState extends State<PosScreen> {
                   itemCount: _heldSales.length,
                   itemBuilder: (_, i) {
                     final h = _heldSales[i];
+                    Future<void> continueSale() async {
+                      if (_cart.isNotEmpty) {
+                        Navigator.pop(ctx);
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Hold or clear the current sale before continuing another one.'),
+                            backgroundColor: AppColors.warning,
+                          ),
+                        );
+                        return;
+                      }
+                      await OfflineStore.instance.deleteHeldSale(h.id);
+                      if (!mounted || !ctx.mounted) return;
+                      setState(() {
+                        _cart
+                          ..clear()
+                          ..addAll(h.items);
+                        _department = h.department;
+                        _saleType = h.saleType;
+                        _discountPercent = h.discountPercent;
+                        _selectedCustomerName = h.customerName ?? 'Walk-in Customer';
+                        _selectedCustomerId = h.customerId;
+                        _heldSales.removeWhere((sale) => sale.id == h.id);
+                        _showMobileCart = true;
+                      });
+                      Navigator.pop(ctx);
+                    }
                     return Card(
                       margin: const EdgeInsets.only(bottom: 8),
                       child: ListTile(
+                        onTap: continueSale,
                         leading: CircleAvatar(
                           backgroundColor: _accent.withValues(alpha: .1),
                           child: Text(
@@ -451,32 +479,7 @@ class _PosScreenState extends State<PosScreen> {
                           style: const TextStyle(fontSize: 11),
                         ),
                         trailing: ElevatedButton(
-                          onPressed: () async {
-                            if (_cart.isNotEmpty) {
-                              Navigator.pop(ctx);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Hold or clear the current sale before recalling another one.'),
-                                  backgroundColor: AppColors.warning,
-                                ),
-                              );
-                              return;
-                            }
-                            await OfflineStore.instance.deleteHeldSale(h.id);
-                            if (!mounted || !ctx.mounted) return;
-                            setState(() {
-                              _cart.clear();
-                              _cart.addAll(h.items);
-                              _department = h.department;
-                              _saleType = h.saleType;
-                              _discountPercent = h.discountPercent;
-                              _selectedCustomerName =
-                                  h.customerName ?? 'Walk-in Customer';
-                              _selectedCustomerId = h.customerId;
-                              _heldSales.removeAt(i);
-                            });
-                            Navigator.pop(ctx);
-                          },
+                          onPressed: continueSale,
                           style: ElevatedButton.styleFrom(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 16,
@@ -484,7 +487,7 @@ class _PosScreenState extends State<PosScreen> {
                             ),
                           ),
                           child: const Text(
-                            'Recall',
+                            'Continue',
                             style: TextStyle(fontSize: 11),
                           ),
                         ),

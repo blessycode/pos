@@ -42,6 +42,9 @@ def receive_purchase_order(purchase, user, received_quantities=None):
     purchase.received_at = timezone.now()
     purchase.save(update_fields=['status', 'received_by', 'received_at', 'updated_at'])
 
+    purchase.supplier.balance += purchase.total_cost
+    purchase.supplier.save(update_fields=['balance', 'updated_at'])
+
     AuditLog.objects.create(
         user=user,
         action="RECEIVE_PURCHASE",

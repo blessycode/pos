@@ -61,7 +61,11 @@ class ApiService {
     final user = operator && loginUser is Map
         ? await _useUserData(Map<String, dynamic>.from(loginUser))
         : await loadCurrentUser();
-    unawaited(_finishLoginInBackground(user));
+    if (user.isCashier) {
+      unawaited(_finishLoginInBackground(user));
+    } else {
+      await refreshBusinessData();
+    }
     return user;
   }
 
@@ -256,7 +260,13 @@ class ApiService {
     final locations = results[6] as List;
     final locationById = {for (final row in locations) '${row['id']}': row};
     DummyData.locationIds = {for (final row in locations) if (row['is_active'] != false) '${row['department']}': '${row['id']}'};
-    DummyData.products = (results[0] as List).map((row) => Product(
+    DummyData.locationsByName = {
+      for (final row in locations)
+        if (row['is_active'] != false) '${row['name']}': '${row['id']}',
+    };
+    DummyData.products = (results[0] as List)
+        .where((row) => row['is_active'] != false)
+        .map((row) => Product(
       id: '${row['id']}', name: '${row['name']}', sku: '${row['sku']}',
       barcode: row['barcode']?.toString(), plu: row['plu']?.toString(),
       category: '${row['category_name'] ?? ''}', department: '${row['department']}',
@@ -305,9 +315,17 @@ class ApiService {
       );
     }).toList();
     final rate = results[7] as Map;
-    DummyData.exchangeRate = rate['usd_to_zwg'] == null ? null : _number(rate['usd_to_zwg']);
+    final exchangeValue = rate['rate'] ?? rate['usd_to_zwg'];
+    DummyData.exchangeRate = exchangeValue == null ? null : _number(exchangeValue);
     if (DummyData.currentUser.role != UserRole.cashier) {
-      final users = await _all('/users/?role=CASHIER&is_active=true');
+      final managementResults = await Future.wait([
+        _all('/users/?role=CASHIER&is_active=true'),
+        _all('/expenses/'),
+        _all('/suppliers/'),
+        _all('/purchases/'),
+        _all('/transfers/'),
+      ]);
+      final users = managementResults[0];
       DummyData.cashiers = users.map((row) {
         final locationId = row['default_location']?.toString();
         final location = locationById[locationId];
@@ -322,6 +340,56 @@ class ApiService {
           department: '${location?['department'] ?? ''}',
           currentAssignment: open.isEmpty ? null : open.first.tillNumber,
           totalShifts: sessions.length, onDuty: open.isNotEmpty,
+        );
+      }).toList();
+
+      const expenseLabels = {
+        'UTILITIES': 'Electricity',
+        'MAINTENANCE': 'Maintenance',
+        'SUPPLIES': 'Packaging',
+        'TRANSPORT': 'Transport',
+        'STAFF': 'Wages',
+        'OTHER': 'Other',
+      };
+      DummyData.expenses = (managementResults[1] as List).map((row) {
+        final location = locationById['${row['location']}'];
+        final department = '${location?['department'] ?? ''}';
+        return Expense(
+          id: '${row['id']}',
+          reference: '${row['receipt_voucher'] ?? ''}'.isEmpty ? '${row['id']}'.substring(0, 8) : '${row['receipt_voucher']}',
+          category: expenseLabels['${row['category']}'] ?? '${row['category']}',
+          description: '${row['title']}',
+          allocation: department == 'GROCERY' ? 'Grocery' : department == 'BUTCHERY' ? 'Butchery' : '${row['location_name'] ?? 'Business-Wide'}',
+          paymentMethod: '${row['payment_method']}',
+          amount: _number(row['amount']),
+          date: DateTime.tryParse('${row['date']}') ?? DateTime.now(),
+        );
+      }).toList();
+      DummyData.suppliers = (managementResults[2] as List).map((row) => Supplier(
+        id: '${row['id']}', name: '${row['name']}', code: '${row['code']}',
+        contactPerson: row['contact_person']?.toString(), phone: row['phone']?.toString(),
+        email: row['email']?.toString(), address: row['address']?.toString(),
+        balanceOwed: _number(row['balance']), isActive: row['is_active'] != false,
+      )).toList();
+      DummyData.purchases = (managementResults[3] as List).map((row) {
+        final date = DateTime.tryParse('${row['received_at'] ?? row['created_at']}');
+        final status = '${row['status']}';
+        return Purchase(
+          id: '${row['id']}', poNumber: '${row['po_number']}', supplierName: '${row['supplier_name']}',
+          destination: '${row['destination_location_name']}', itemCount: ((row['items'] as List?) ?? const []).length,
+          total: _number(row['total_cost']), receivedDate: date == null ? '' : Fmt.date(date.toLocal()),
+          status: status.isEmpty ? '' : '${status[0]}${status.substring(1).toLowerCase()}',
+        );
+      }).toList();
+      DummyData.transfers = (managementResults[4] as List).map((row) {
+        final date = DateTime.tryParse('${row['created_at']}');
+        final status = '${row['status']}';
+        return StockTransfer(
+          id: '${row['id']}', transferNumber: '${row['transfer_number']}',
+          source: '${row['source_location_name']}', destination: '${row['destination_location_name']}',
+          itemCount: ((row['items'] as List?) ?? const []).length,
+          createdDate: date == null ? '' : Fmt.date(date.toLocal()),
+          status: status.isEmpty ? '' : '${status[0]}${status.substring(1).toLowerCase()}',
         );
       }).toList();
     }
@@ -456,6 +524,117 @@ class ApiService {
     await refreshBusinessData();
   }
 
+  Future<void> createExpense({
+    required String category,
+    required double amount,
+    required String paymentMethod,
+    required String allocation,
+    required String description,
+    required String reference,
+  }) async {
+    final department = allocation == 'Butchery' ? 'BUTCHERY' : 'GROCERY';
+    final locationId = DummyData.locationIds[department] ??
+        (DummyData.locationsByName.values.isEmpty ? null : DummyData.locationsByName.values.first);
+    if (locationId == null) throw const ApiException('No active location exists for this expense.');
+    final categoryCode = switch (category) {
+      'Electricity' || 'Rent' || 'Security' => 'UTILITIES',
+      'Maintenance' => 'MAINTENANCE',
+      'Packaging' || 'Office Supplies' => 'SUPPLIES',
+      'Transport' => 'TRANSPORT',
+      'Wages' => 'STAFF',
+      _ => 'OTHER',
+    };
+    await _send('POST', '/expenses/', body: {
+      'location': locationId,
+      'category': categoryCode,
+      'title': description.trim().isEmpty ? category : description.trim(),
+      'amount': amount,
+      'payment_method': paymentMethod,
+      'date': DateTime.now().toIso8601String().substring(0, 10),
+      'receipt_voucher': reference.trim(),
+      'notes': allocation == 'Business-Wide' ? 'Business-Wide allocation' : '',
+    });
+    await refreshBusinessData();
+  }
+
+  Future<void> createSupplier({
+    required String name,
+    required String contactPerson,
+    required String phone,
+    required String email,
+    required String address,
+    required double openingBalance,
+  }) async {
+    final cleanCode = name.replaceAll(RegExp(r'[^A-Za-z0-9]'), '').toUpperCase();
+    await _send('POST', '/suppliers/', body: {
+      'name': name.trim(),
+      'code': 'SUP-${cleanCode.isEmpty ? DateTime.now().millisecondsSinceEpoch : cleanCode}',
+      'contact_person': contactPerson.trim(),
+      'phone': phone.trim(),
+      'email': email.trim(),
+      'address': address.trim(),
+      'balance': openingBalance,
+      'is_active': true,
+    });
+    await refreshBusinessData();
+  }
+
+  Future<void> updateSupplierBalance(Supplier supplier, double newBalance) async {
+    await _send('PATCH', '/suppliers/${supplier.id}/', body: {
+      'name': supplier.name,
+      'code': supplier.code,
+      'contact_person': supplier.contactPerson ?? '',
+      'phone': supplier.phone ?? '',
+      'email': supplier.email ?? '',
+      'address': supplier.address ?? '',
+      'balance': newBalance,
+      'is_active': supplier.isActive,
+    });
+    await refreshBusinessData();
+  }
+
+  Future<void> receivePurchase({
+    required String supplierId,
+    required String destinationLocationId,
+    required String productId,
+    required double quantity,
+    required double unitCost,
+    required String notes,
+  }) async {
+    final purchase = await _send('POST', '/purchases/', body: {
+      'supplier': supplierId,
+      'destination_location': destinationLocationId,
+      'notes': notes.trim(),
+      'items': [
+        {'product': productId, 'quantity_ordered': quantity, 'unit_cost': unitCost},
+      ],
+    }) as Map<String, dynamic>;
+    await _send('POST', '/purchases/${purchase['id']}/receive/', body: const {});
+    await refreshBusinessData();
+  }
+
+  Future<void> createAndReceiveTransfer({
+    required String sourceLocationId,
+    required String destinationLocationId,
+    required String productId,
+    required double quantity,
+  }) async {
+    if (sourceLocationId == destinationLocationId) {
+      throw const ApiException('Source and destination must differ.');
+    }
+    final transfer = await _send('POST', '/transfers/', body: {
+      'source_location': sourceLocationId,
+      'destination_location': destinationLocationId,
+      'items': [
+        {'product': productId, 'quantity_requested': quantity},
+      ],
+    }) as Map<String, dynamic>;
+    final id = transfer['id'];
+    await _send('POST', '/transfers/$id/dispatch/', body: const {});
+    await _send('POST', '/transfers/$id/receive/', body: const {});
+    await refreshBusinessData();
+  }
+
   Future<void> recordCustomerPayment({
     required String customerId,
     required double amountUsd,
@@ -555,6 +734,29 @@ class ApiService {
       );
     }
     await refreshBusinessData();
+  }
+
+  Future<void> updateProduct({
+    required Product product,
+    required String name,
+    required double costPrice,
+    required double retailPrice,
+    required double wholesalePrice,
+    required double reorderLevel,
+  }) async {
+    await _send('PATCH', '/products/${product.id}/', body: {
+      'name': name.trim(),
+      'cost_price': costPrice,
+      'retail_price': retailPrice,
+      'wholesale_price': wholesalePrice,
+      'reorder_threshold': reorderLevel,
+    });
+    await refreshBusinessData();
+  }
+
+  Future<void> updateExchangeRate(double rate) async {
+    await _send('POST', '/settings/exchange-rate/', body: {'usd_to_zwg': rate});
+    DummyData.exchangeRate = rate;
   }
 
   Future<void> adjustStock({

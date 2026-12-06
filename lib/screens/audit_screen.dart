@@ -28,9 +28,11 @@ class _AuditScreenState extends State<AuditScreen> {
       _error = null;
     });
     try {
-      await ApiService.instance.refreshAuditLogs();
+      await ApiService.instance.refreshAuditLogs().timeout(const Duration(seconds: 20));
     } on ApiException catch (error) {
       _error = error.message;
+    } catch (error) {
+      _error = 'Could not load the audit trail. Check the connection and tap Refresh.';
     } finally {
       if (mounted) setState(() => _loading = false);
     }

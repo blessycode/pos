@@ -191,13 +191,20 @@ class _AdminShellState extends State<AdminShell> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setSheetState) {
-          void save() {
+          Future<void> save() async {
             final parsed = double.tryParse(controller.text.trim());
             if (parsed == null || parsed <= 0) {
               setSheetState(() => error = 'Enter a valid exchange rate greater than 0.');
               return;
             }
-            setState(() => DummyData.exchangeRate = parsed);
+            try {
+              await ApiService.instance.updateExchangeRate(parsed);
+            } on ApiException catch (apiError) {
+              setSheetState(() => error = apiError.message);
+              return;
+            }
+            if (!mounted || !ctx.mounted) return;
+            setState(() {});
             Navigator.pop(ctx);
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(

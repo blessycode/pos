@@ -304,6 +304,61 @@ class PrimeChoiceRESTAPITests(APITestCase):
         self.assertIn('total_revenue', response.data)
         self.assertIn('outlets', response.data)
 
+    def test_management_modules_persist_and_return_data(self):
+        self.client.force_authenticate(user=self.admin)
+        supplier_response = self.client.post('/api/v1/suppliers/', {
+            'name': 'Module Test Supplier', 'code': 'MOD-SUP', 'balance': '0.00',
+            'is_active': True,
+        }, format='json')
+        self.assertEqual(supplier_response.status_code, status.HTTP_201_CREATED)
+
+        expense_response = self.client.post('/api/v1/expenses/', {
+            'location': str(self.outlet.id), 'category': 'UTILITIES',
+            'title': 'Electricity test', 'amount': '25.00',
+            'payment_method': 'Cash USD', 'receipt_voucher': 'EXP-TEST-1',
+        }, format='json')
+        self.assertEqual(expense_response.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(self.client.get('/api/v1/expenses/').status_code, status.HTTP_200_OK)
+
+        purchase_response = self.client.post('/api/v1/purchases/', {
+            'supplier': supplier_response.data['id'],
+            'destination_location': str(self.outlet.id),
+            'items': [{
+                'product': str(self.rice.id), 'quantity_ordered': '2',
+                'unit_cost': '4.00',
+            }],
+        }, format='json')
+        self.assertEqual(purchase_response.status_code, status.HTTP_201_CREATED)
+        received = self.client.post(
+            f"/api/v1/purchases/{purchase_response.data['id']}/receive/", {}, format='json'
+        )
+        self.assertEqual(received.status_code, status.HTTP_200_OK)
+        supplier = Supplier.objects.get(pk=supplier_response.data['id'])
+        self.assertEqual(supplier.balance, Decimal('8.0000'))
+
+        destination = Location.objects.create(
+            code='BUTCHERY_TEST', name='Butchery Test',
+            location_type=LocationType.OUTLET, department='BUTCHERY',
+        )
+        transfer_response = self.client.post('/api/v1/transfers/', {
+            'source_location': str(self.outlet.id),
+            'destination_location': str(destination.id),
+            'items': [{'product': str(self.rice.id), 'quantity_requested': '1'}],
+        }, format='json')
+        self.assertEqual(transfer_response.status_code, status.HTTP_201_CREATED)
+        transfer_id = transfer_response.data['id']
+        self.assertEqual(
+            self.client.post(f'/api/v1/transfers/{transfer_id}/dispatch/', {}, format='json').status_code,
+            status.HTTP_200_OK,
+        )
+        self.assertEqual(
+            self.client.post(f'/api/v1/transfers/{transfer_id}/receive/', {}, format='json').status_code,
+            status.HTTP_200_OK,
+        )
+        audit_response = self.client.get('/api/v1/audit-logs/')
+        self.assertEqual(audit_response.status_code, status.HTTP_200_OK)
+        self.assertGreater(audit_response.data['count'], 0)
+
     def test_admin_closes_shift_then_deactivates_cashier(self):
         session = CashSession.objects.create(
             location=self.outlet,

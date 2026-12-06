@@ -20,10 +20,9 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
   List<Product> get _filtered {
     return DummyData.products.where((p) {
+      if (!p.isActive) return false;
       if (_departmentFilter != 'All' && p.department != _departmentFilter) return false;
       if (_categoryFilter != 'All' && p.category != _categoryFilter) return false;
-      if (_statusFilter == 'Active' && !p.isActive) return false;
-      if (_statusFilter == 'Inactive' && p.isActive) return false;
       if (_statusFilter == 'Low Stock' && !p.isLowStock) return false;
       if (_statusFilter == 'Out of Stock' && !p.isOutOfStock) return false;
 
@@ -109,31 +108,23 @@ class _ProductsScreenState extends State<ProductsScreen> {
     );
 
     if (result != null) {
-      setState(() {
-        final idx = DummyData.products.indexWhere((x) => x.id == p.id);
-        if (idx != -1) {
-          DummyData.products[idx] = Product(
-            id: p.id,
-            name: result['Product Name'] ?? p.name,
-            sku: p.sku,
-            barcode: p.barcode,
-            plu: p.plu,
-            category: p.category,
-            department: p.department,
-            unit: p.unit,
-            costPrice: double.tryParse(result['Cost Price'] ?? '') ?? p.costPrice,
-            retailPrice: double.tryParse(result['Retail Price'] ?? '') ?? p.retailPrice,
-            wholesalePrice: double.tryParse(result['Wholesale Price'] ?? '') ?? p.wholesalePrice,
-            stock: p.stock,
-            reorderLevel: double.tryParse(result['Reorder Level'] ?? '') ?? p.reorderLevel,
-            isWeighed: p.isWeighed,
-            isActive: p.isActive,
-          );
-        }
-      });
-      if (mounted) {
+      try {
+        await ApiService.instance.updateProduct(
+          product: p,
+          name: result['Product Name'] ?? p.name,
+          costPrice: double.tryParse(result['Cost Price'] ?? '') ?? p.costPrice,
+          retailPrice: double.tryParse(result['Retail Price'] ?? '') ?? p.retailPrice,
+          wholesalePrice: double.tryParse(result['Wholesale Price'] ?? '') ?? p.wholesalePrice,
+          reorderLevel: double.tryParse(result['Reorder Level'] ?? '') ?? p.reorderLevel,
+        );
+        if (!mounted) return;
+        setState(() {});
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Product updated'), backgroundColor: AppColors.primary),
+        );
+      } on ApiException catch (error) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message), backgroundColor: AppColors.error),
         );
       }
     }
@@ -219,7 +210,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Delete Product?', style: AppText.sectionTitle),
-        content: Text('Delete "${p.name}"? Products with transaction history will be archived so old receipts remain valid.'),
+        content: Text('Delete "${p.name}"? It will be removed from the product catalogue and point of sale.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           ElevatedButton(
@@ -321,7 +312,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                         DropdownButton<String>(
                           value: _statusFilter,
                           underline: const SizedBox(),
-                          items: ['All', 'Active', 'Inactive', 'Low Stock', 'Out of Stock']
+                          items: ['All', 'Low Stock', 'Out of Stock']
                               .map((s) => DropdownMenuItem(value: s, child: Text(s == 'All' ? 'All Status' : s, style: const TextStyle(fontSize: 12))))
                               .toList(),
                           onChanged: (v) => setState(() => _statusFilter = v!),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../core/dummy_data.dart';
 import '../core/formatters.dart';
+import '../core/api_service.dart';
 import '../widgets/shared.dart';
 
 class ExpensesScreen extends StatefulWidget {
@@ -42,22 +43,25 @@ class _ExpensesScreenState extends State<ExpensesScreen> {
     );
 
     if (result != null && result['Amount (USD)']?.isNotEmpty == true) {
-      final newExp = Expense(
-        id: 'e-${DateTime.now().millisecondsSinceEpoch}',
-        reference: result['Reference Code']?.isNotEmpty == true
-            ? result['Reference Code']!
-            : 'EXP-00${85 + DummyData.expenses.length}',
-        category: result['Category'] ?? 'Electricity',
-        description: result['Description']?.isNotEmpty == true ? result['Description']! : 'Operational cost',
-        allocation: result['Allocation'] ?? 'Business-Wide',
-        paymentMethod: result['Payment Method'] ?? 'Cash USD',
-        amount: double.tryParse(result['Amount (USD)'] ?? '0') ?? 0.0,
-        date: DateTime.now(),
-      );
-      setState(() => DummyData.expenses.insert(0, newExp));
-      if (mounted) {
+      final amount = double.tryParse(result['Amount (USD)'] ?? '0') ?? 0;
+      if (amount <= 0) return;
+      try {
+        await ApiService.instance.createExpense(
+          category: result['Category'] ?? 'Electricity',
+          amount: amount,
+          paymentMethod: result['Payment Method'] ?? 'Cash USD',
+          allocation: result['Allocation'] ?? 'Business-Wide',
+          description: result['Description'] ?? '',
+          reference: result['Reference Code'] ?? '',
+        );
+        if (!mounted) return;
+        setState(() {});
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Recorded expense ${newExp.reference}'), backgroundColor: AppColors.primary),
+          const SnackBar(content: Text('Expense saved to the database'), backgroundColor: AppColors.primary),
+        );
+      } on ApiException catch (error) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message), backgroundColor: AppColors.error),
         );
       }
     }

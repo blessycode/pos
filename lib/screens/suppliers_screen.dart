@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../core/dummy_data.dart';
 import '../core/formatters.dart';
+import '../core/api_service.dart';
 import '../widgets/shared.dart';
 
 class SuppliersScreen extends StatefulWidget {
@@ -31,21 +32,23 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
 
     if (result != null && result['Business Name']?.isNotEmpty == true) {
       final name = result['Business Name']!;
-      final code = 'SUP-${name.toUpperCase().replaceAll(RegExp(r'\s+'), '-')}';
-      final newSup = Supplier(
-        id: 's-${DateTime.now().millisecondsSinceEpoch}',
-        name: name,
-        contactPerson: result['Contact Person'],
-        phone: result['Phone'],
-        email: result['Email'],
-        address: result['Address'],
-        balanceOwed: double.tryParse(result['Opening Balance Owed'] ?? '0') ?? 0.0,
-        code: code,
-      );
-      setState(() => DummyData.suppliers.add(newSup));
-      if (mounted) {
+      try {
+        await ApiService.instance.createSupplier(
+          name: name,
+          contactPerson: result['Contact Person'] ?? '',
+          phone: result['Phone'] ?? '',
+          email: result['Email'] ?? '',
+          address: result['Address'] ?? '',
+          openingBalance: double.tryParse(result['Opening Balance Owed'] ?? '0') ?? 0,
+        );
+        if (!mounted) return;
+        setState(() {});
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Added supplier $name'), backgroundColor: AppColors.primary),
+        );
+      } on ApiException catch (error) {
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error.message), backgroundColor: AppColors.error),
         );
       }
     }
@@ -106,24 +109,18 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
             ],
           );
 
-          void submit() {
+          Future<void> submit() async {
             if (!valid) return;
-            setState(() {
-              final idx = DummyData.suppliers.indexWhere((x) => x.id == s.id);
-              if (idx != -1) {
-                DummyData.suppliers[idx] = Supplier(
-                  id: s.id,
-                  name: s.name,
-                  contactPerson: s.contactPerson,
-                  phone: s.phone,
-                  email: s.email,
-                  address: s.address,
-                  balanceOwed: remaining,
-                  code: s.code,
-                  isActive: s.isActive,
-                );
-              }
-            });
+            try {
+              await ApiService.instance.updateSupplierBalance(s, remaining);
+            } on ApiException catch (error) {
+              if (ctx.mounted) ScaffoldMessenger.of(ctx).showSnackBar(
+                SnackBar(content: Text(error.message), backgroundColor: AppColors.error),
+              );
+              return;
+            }
+            if (!mounted || !ctx.mounted) return;
+            setState(() {});
             Navigator.pop(ctx);
             ScaffoldMessenger.of(context).showSnackBar(
               SnackBar(content: Text('Paid ${Fmt.usd(amt)} to ${s.name}'), backgroundColor: AppColors.primary),

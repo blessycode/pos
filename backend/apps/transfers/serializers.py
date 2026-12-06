@@ -48,6 +48,7 @@ class StockTransferSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         items_data = self.context['request'].data.get('items', [])
+        validated_data.pop('items', None)
         source = validated_data['source_location']
         destination = validated_data['destination_location']
 
@@ -61,7 +62,7 @@ class StockTransferSerializer(serializers.ModelSerializer):
         for item_data in items_data:
             StockTransferItem.objects.create(
                 transfer=transfer,
-                product_id=item_data['product_id'],
+                product_id=item_data.get('product_id', item_data.get('product')),
                 quantity_requested=item_data['quantity_requested']
             )
 
