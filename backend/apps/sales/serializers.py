@@ -7,7 +7,7 @@ from rest_framework import filters
 from rest_framework.decorators import action
 from django.db import transaction
 from django.db.models import Sum
-from apps.sales.models import Sale, SaleItem, Payment
+from apps.sales.models import Sale, SaleItem, Payment, PaymentMethod, SaleStatus
 from apps.sales.services import process_sale_transaction
 from apps.locations.models import Location
 from apps.customers.models import Customer
@@ -21,6 +21,7 @@ from apps.inventory.models import Inventory
 from django.utils.dateparse import parse_datetime
 from django.utils import timezone
 from django.db.models import Q
+from django.shortcuts import get_object_or_404
 
 class SaleItemSerializer(serializers.ModelSerializer):
     product_name = serializers.ReadOnlyField(source='product.name')
@@ -68,9 +69,13 @@ class SaleSerializer(serializers.ModelSerializer):
             'location_code', 'cashier', 'cashier_name', 'customer', 'customer_name',
             'subtotal_amount', 'discount_amount', 'tax_amount', 'total_amount',
             'amount_paid', 'change_returned', 'status', 'sale_type', 'notes',
+            'void_reason', 'voided_at', 'voided_by',
             'items', 'payments', 'client_created_at', 'created_at'
         ]
-        read_only_fields = ['id', 'receipt_number', 'created_at']
+        read_only_fields = [
+            'id', 'receipt_number', 'status', 'void_reason', 'voided_at',
+            'voided_by', 'created_at'
+        ]
 
 
 class POSCheckoutView(APIView):
@@ -250,25 +255,80 @@ class SaleViewSet(viewsets.ReadOnlyModelViewSet):
         queryset = super().get_queryset()
         return queryset.filter(cashier=self.request.user) if self.request.user.role == 'CASHIER' else queryset
 
+    def _reverse_sale(self, sale, request, movement_note):
+        for item in sale.items.select_related('product'):
+            adjust_stock(
+                location=sale.location, product=item.product,
+                quantity_delta=item.quantity,
+                movement_type=MovementType.SALE_RETURN,
+                reference=sale.receipt_number, performed_by=request.user,
+                notes=movement_note,
+            )
+        if sale.customer_id:
+            credit = sale.payments.filter(
+                method=PaymentMethod.STORE_CREDIT
+            ).aggregate(total=Sum('base_amount'))['total'] or 0
+            if credit:
+                sale.customer.current_balance = max(
+                    Decimal('0'), sale.customer.current_balance - credit
+                )
+                sale.customer.save(update_fields=['current_balance', 'updated_at'])
+
+    @action(detail=True, methods=['post'])
+    @transaction.atomic
+    def void(self, request, pk=None):
+        if request.user.role != 'ADMINISTRATOR' and not request.user.is_superuser:
+            return Response(
+                {'detail': 'Only administrators can void receipts.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        reason = str(request.data.get('reason', '')).strip()
+        if len(reason) < 3:
+            return Response(
+                {'detail': 'Enter a clear reason for voiding this receipt.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        sale = get_object_or_404(
+            self.get_queryset().select_for_update(), pk=pk
+        )
+        if sale.status != SaleStatus.COMPLETED:
+            return Response(
+                {'detail': 'Only completed receipts can be voided.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        self._reverse_sale(
+            sale, request, f'Void of receipt {sale.receipt_number}: {reason}'
+        )
+        sale.status = SaleStatus.VOIDED
+        sale.void_reason = reason
+        sale.voided_at = timezone.now()
+        sale.voided_by = request.user
+        sale.save(update_fields=[
+            'status', 'void_reason', 'voided_at', 'voided_by', 'updated_at'
+        ])
+        AuditLog.objects.create(
+            user=request.user, action='VOID_SALE', entity_type='Sale',
+            entity_id=str(sale.id),
+            details={
+                'receipt_number': sale.receipt_number,
+                'reason': reason,
+                'total_amount': str(sale.total_amount),
+                'location': sale.location.code,
+            },
+        )
+        return Response(self.get_serializer(sale).data)
+
     @action(detail=True, methods=['post'])
     @transaction.atomic
     def refund(self, request, pk=None):
         if not request.user.is_admin_or_manager:
             return Response({'detail': 'Only managers and administrators can refund sales.'}, status=status.HTTP_403_FORBIDDEN)
-        sale = self.get_object()
+        sale = get_object_or_404(
+            self.get_queryset().select_for_update(), pk=pk
+        )
         if sale.status != 'COMPLETED':
             return Response({'detail': 'Only completed sales can be refunded.'}, status=status.HTTP_400_BAD_REQUEST)
-        for item in sale.items.select_related('product'):
-            adjust_stock(
-                location=sale.location, product=item.product, quantity_delta=item.quantity,
-                movement_type=MovementType.SALE_RETURN, reference=sale.receipt_number,
-                performed_by=request.user, notes=f'Return for sale {sale.receipt_number}',
-            )
-        if sale.customer_id:
-            credit = sale.payments.filter(method=PaymentMethod.STORE_CREDIT).aggregate(total=Sum('base_amount'))['total'] or 0
-            if credit:
-                sale.customer.current_balance = max(0, sale.customer.current_balance - credit)
-                sale.customer.save(update_fields=['current_balance', 'updated_at'])
+        self._reverse_sale(sale, request, f'Return for sale {sale.receipt_number}')
         sale.status = 'REFUNDED'
         sale.save(update_fields=['status', 'updated_at'])
         AuditLog.objects.create(user=request.user, action='REFUND_SALE', entity_type='Sale', entity_id=str(sale.id), details={'receipt_number': sale.receipt_number})

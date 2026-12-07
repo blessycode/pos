@@ -64,11 +64,32 @@ class ReceiptPdfService {
               ),
             ),
             divider(),
+            if (sale.status == 'voided')
+              pw.Container(
+                padding: const pw.EdgeInsets.symmetric(vertical: 5),
+                decoration: pw.BoxDecoration(
+                  color: PdfColor.fromHex('#fee2e2'),
+                  border: pw.Border.all(color: PdfColor.fromHex('#dc2626')),
+                  borderRadius: pw.BorderRadius.circular(3),
+                ),
+                child: pw.Text(
+                  'VOIDED RECEIPT',
+                  textAlign: pw.TextAlign.center,
+                  style: pw.TextStyle(
+                    color: PdfColor.fromHex('#dc2626'),
+                    fontSize: 10,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
+              ),
+            if (sale.status == 'voided') pw.SizedBox(height: 5),
             meta('Receipt #', sale.receiptNumber),
             meta('Date & Time', Fmt.dateTime(sale.dateTime)),
             meta('Cashier / Till', '${sale.cashierName} (${sale.tillNumber})'),
             meta('Customer', sale.customerName),
             meta('Sale Type', sale.saleType),
+            if (sale.status == 'voided' && sale.voidReason.isNotEmpty)
+              meta('Void Reason', sale.voidReason),
             divider(),
             pw.Row(children: [
               pw.Expanded(flex: 5, child: pw.Text('ITEM / DESC', style: _headerStyle)),

@@ -39,6 +39,103 @@ class _SalesScreenState extends State<SalesScreen> {
     );
   }
 
+  Future<void> _voidSale(Sale sale) async {
+    final reasonController = TextEditingController();
+    var submitting = false;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('Void receipt?'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '${sale.receiptNumber} will be marked void and its stock will be returned. This action is recorded in the audit trail.',
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: reasonController,
+                enabled: !submitting,
+                autofocus: true,
+                minLines: 2,
+                maxLines: 4,
+                decoration: const InputDecoration(
+                  labelText: 'Reason for voiding *',
+                  hintText: 'Example: Wrong items captured',
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: submitting
+                  ? null
+                  : () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(backgroundColor: AppColors.error),
+              onPressed: submitting
+                  ? null
+                  : () async {
+                      final reason = reasonController.text.trim();
+                      if (reason.length < 3) {
+                        ScaffoldMessenger.of(dialogContext).showSnackBar(
+                          const SnackBar(content: Text('Enter a clear reason for voiding.')),
+                        );
+                        return;
+                      }
+                      setDialogState(() => submitting = true);
+                      try {
+                        await ApiService.instance.voidSale(
+                          saleId: sale.id,
+                          reason: reason,
+                        );
+                        if (dialogContext.mounted) {
+                          Navigator.pop(dialogContext, true);
+                        }
+                      } on ApiException catch (error) {
+                        if (dialogContext.mounted) {
+                          setDialogState(() => submitting = false);
+                          ScaffoldMessenger.of(dialogContext).showSnackBar(
+                            SnackBar(
+                              content: Text(error.message),
+                              backgroundColor: AppColors.error,
+                            ),
+                          );
+                        }
+                      }
+                    },
+              icon: submitting
+                  ? const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: Colors.white,
+                      ),
+                    )
+                  : const Icon(Icons.block, size: 17),
+              label: Text(submitting ? 'Voiding...' : 'Void Receipt'),
+            ),
+          ],
+        ),
+      ),
+    );
+    reasonController.dispose();
+    if (confirmed == true && mounted) {
+      setState(() {});
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('${sale.receiptNumber} was voided and stock was restored.'),
+          backgroundColor: AppColors.primary,
+        ),
+      );
+    }
+  }
+
   void _openTransactionDetails(Sale s) {
     final deptColor = s.department == 'GROCERY' ? AppColors.grocery : AppColors.butchery;
     showAppSheetOrDialog<void>(
@@ -72,6 +169,8 @@ class _SalesScreenState extends State<SalesScreen> {
             _Row('Cashier', s.cashierName),
             _Row('Sale Type', s.saleType),
             _Row('Payment Method', s.paymentMethod),
+            if (s.status == 'voided' && s.voidReason.isNotEmpty)
+              _Row('Void Reason', s.voidReason, valueColor: AppColors.error),
             const Divider(height: 20),
             Text('${s.items.length} Line Items', style: AppText.microLabel),
             const SizedBox(height: 6),
@@ -124,6 +223,21 @@ class _SalesScreenState extends State<SalesScreen> {
                 ),
               ],
             ),
+            if (DummyData.currentUser.isAdmin && s.status == 'completed') ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: AppColors.error,
+                  side: const BorderSide(color: AppColors.error),
+                ),
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _voidSale(s);
+                },
+                icon: const Icon(Icons.block, size: 17),
+                label: const Text('Void Wrong Receipt'),
+              ),
+            ],
           ],
         ),
       ),

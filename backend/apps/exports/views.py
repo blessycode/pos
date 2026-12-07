@@ -176,6 +176,10 @@ class ExportReceiptPdfView(APIView):
         add(f"Cashier: {sale.cashier.get_full_name() or sale.cashier.username}", size=7.5, gap=1 * mm)
         add(f"Customer: {sale.customer.name if sale.customer else 'Walk-in'}", size=7.5, gap=2 * mm)
         divider()
+        if sale.status == 'VOIDED':
+            add('*** VOIDED RECEIPT ***', bold=True, size=10, gap=2 * mm)
+            if sale.void_reason:
+                add(f'Reason: {sale.void_reason}', size=7.5, gap=2 * mm)
         for item in sale.items.all():
             add(item.product.name, bold=True, size=8, gap=0.5 * mm)
             add(f'{item.quantity:g} {item.product.unit.short_code} x ${item.unit_sale_price:.2f}', size=7, gap=2 * mm, right_text=f'${item.line_total:.2f}')

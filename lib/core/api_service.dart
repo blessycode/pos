@@ -295,6 +295,7 @@ class ApiService {
         subtotal: _number(row['subtotal_amount']), discount: _number(row['discount_amount']),
         tax: _number(row['tax_amount']), total: _number(row['total_amount']),
         status: '${row['status']}'.toLowerCase(), department: '${location?['department'] ?? ''}',
+        voidReason: row['void_reason']?.toString() ?? '',
         items: ((row['items'] as List?) ?? const []).map((item) => SaleItem(
           productId: '${item['product']}', productName: '${item['product_name']}',
           quantity: _number(item['quantity']), unit: '${item['product_unit'] ?? ''}',
@@ -800,6 +801,14 @@ class ApiService {
       'current_password': currentPassword,
       'new_password': newPassword,
     });
+  }
+
+  Future<void> voidSale({required String saleId, required String reason}) async {
+    await _send('POST', '/sales/$saleId/void/', body: {
+      'reason': reason.trim(),
+    });
+    await refreshBusinessData();
+    await refreshAuditLogs();
   }
 
   Future<Uint8List> downloadReceiptPdf(String receiptNumber) =>

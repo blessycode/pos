@@ -5,6 +5,7 @@ from apps.core.models import UUIDModel, TimeStampedModel
 class SaleStatus(models.TextChoices):
     COMPLETED = 'COMPLETED', 'Completed'
     REFUNDED = 'REFUNDED', 'Refunded'
+    VOIDED = 'VOIDED', 'Voided'
     CANCELLED = 'CANCELLED', 'Cancelled'
 
 class SaleType(models.TextChoices):
@@ -63,6 +64,12 @@ class Sale(UUIDModel, TimeStampedModel):
     )
     sale_type = models.CharField(max_length=20, choices=SaleType.choices, default=SaleType.RETAIL)
     notes = models.TextField(blank=True, default='')
+    void_reason = models.TextField(blank=True, default='')
+    voided_at = models.DateTimeField(null=True, blank=True)
+    voided_by = models.ForeignKey(
+        'accounts.User', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='voided_sales'
+    )
 
     class Meta:
         ordering = ['-created_at']

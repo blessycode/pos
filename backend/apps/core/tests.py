@@ -7,7 +7,8 @@ from apps.products.models import Category, UnitOfMeasurement, Product
 from apps.suppliers.models import Supplier
 from apps.inventory.models import Inventory, StockMovement, MovementType
 from apps.inventory.services import adjust_stock
-from apps.sales.models import Sale, PaymentMethod
+from apps.sales.models import Sale, PaymentMethod, SaleStatus
+from apps.audit.models import AuditLog
 from apps.sales.services import process_sale_transaction
 from apps.transfers.models import StockTransfer, StockTransferItem, TransferStatus
 from apps.transfers.services import dispatch_stock_transfer, receive_stock_transfer
@@ -290,6 +291,50 @@ class PrimeChoiceRESTAPITests(APITestCase):
         self.assertEqual(response.data['total_amount'], '18.0000')
         self.assertEqual(response.data['status'], 'COMPLETED')
         self.assertTrue(response.data['receipt_number'].startswith('RCP-'))
+
+    def test_admin_can_void_receipt_and_restore_stock_once(self):
+        self.client.force_authenticate(user=self.teller)
+        checkout = self.client.post('/api/v1/sales/checkout/', {
+            'location_id': str(self.outlet.id),
+            'idempotency_key': 'VOID-TEST-SALE-001',
+            'items': [{'product_id': str(self.rice.id), 'quantity': '3'}],
+            'payments': [{
+                'method': 'CASH_USD', 'amount': '18.00',
+                'currency': 'USD', 'exchange_rate': '1.000000',
+            }],
+        }, format='json')
+        self.assertEqual(checkout.status_code, status.HTTP_201_CREATED)
+        sale_id = checkout.data['id']
+        inventory = Inventory.objects.get(location=self.outlet, product=self.rice)
+        self.assertEqual(inventory.quantity_on_hand, Decimal('22.0000'))
+
+        cashier_attempt = self.client.post(
+            f'/api/v1/sales/{sale_id}/void/',
+            {'reason': 'Wrong items captured'}, format='json',
+        )
+        self.assertEqual(cashier_attempt.status_code, status.HTTP_403_FORBIDDEN)
+
+        self.client.force_authenticate(user=self.admin)
+        response = self.client.post(
+            f'/api/v1/sales/{sale_id}/void/',
+            {'reason': 'Wrong items captured'}, format='json',
+        )
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['status'], SaleStatus.VOIDED)
+        inventory.refresh_from_db()
+        self.assertEqual(inventory.quantity_on_hand, Decimal('25.0000'))
+        self.assertTrue(AuditLog.objects.filter(
+            action='VOID_SALE', entity_id=str(sale_id),
+            details__reason='Wrong items captured',
+        ).exists())
+
+        second_attempt = self.client.post(
+            f'/api/v1/sales/{sale_id}/void/',
+            {'reason': 'Trying twice'}, format='json',
+        )
+        self.assertEqual(second_attempt.status_code, status.HTTP_400_BAD_REQUEST)
+        inventory.refresh_from_db()
+        self.assertEqual(inventory.quantity_on_hand, Decimal('25.0000'))
 
     def test_daily_sales_report_endpoint(self):
         manager = User.objects.create_user(

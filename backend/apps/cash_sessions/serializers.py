@@ -8,7 +8,7 @@ from rest_framework.response import Response
 from apps.cash_sessions.models import CashSession, CashSessionStatus
 from django.contrib.auth import get_user_model
 from apps.locations.models import Location
-from apps.sales.models import Sale, PaymentMethod
+from apps.sales.models import Sale, PaymentMethod, SaleStatus
 from apps.customers.models import CustomerAccountPayment
 from apps.audit.models import AuditLog
 
@@ -25,8 +25,9 @@ class CashSessionSerializer(serializers.ModelSerializer):
         return obj.operator.username if obj.operator_id else 'Deleted cashier'
 
     def get_cash_sales(self, obj):
-        paid = Sale.objects.filter(cash_session=obj, payments__method__in=[PaymentMethod.CASH_USD, PaymentMethod.CASH_ZWG]).aggregate(total=Sum('payments__base_amount'))['total'] or Decimal('0.0000')
-        changes = Sale.objects.filter(cash_session=obj, payments__method__in=[PaymentMethod.CASH_USD, PaymentMethod.CASH_ZWG]).aggregate(total=Sum('change_returned'))['total'] or Decimal('0.0000')
+        completed = Sale.objects.filter(cash_session=obj, status=SaleStatus.COMPLETED)
+        paid = completed.filter(payments__method__in=[PaymentMethod.CASH_USD, PaymentMethod.CASH_ZWG]).aggregate(total=Sum('payments__base_amount'))['total'] or Decimal('0.0000')
+        changes = completed.filter(payments__method__in=[PaymentMethod.CASH_USD, PaymentMethod.CASH_ZWG]).aggregate(total=Sum('change_returned'))['total'] or Decimal('0.0000')
         account_payments = CustomerAccountPayment.objects.filter(
             cash_session=obj,
             method__in=[CustomerAccountPayment.Method.CASH_USD, CustomerAccountPayment.Method.CASH_ZWG],
@@ -159,11 +160,13 @@ class CloseSessionView(APIView):
         # Calculate expected cash from sales in this session
         cash_sales = Sale.objects.filter(
             cash_session=session,
+            status=SaleStatus.COMPLETED,
             payments__method__in=[PaymentMethod.CASH_USD, PaymentMethod.CASH_ZWG]
         ).aggregate(total_cash=Sum('payments__base_amount'))['total_cash'] or Decimal('0.0000')
 
         cash_change = Sale.objects.filter(
             cash_session=session,
+            status=SaleStatus.COMPLETED,
             payments__method__in=[PaymentMethod.CASH_USD, PaymentMethod.CASH_ZWG]
         ).aggregate(total_change=Sum('change_returned'))['total_change'] or Decimal('0.0000')
 

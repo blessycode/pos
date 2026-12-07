@@ -205,6 +205,7 @@ class Sale {
   final double tax;
   final double total;
   final String status; // completed, refunded, voided
+  final String voidReason;
   final String department;
   final List<SaleItem> items;
   final double? tenderedAmount;
@@ -226,6 +227,7 @@ class Sale {
     this.tax = 0,
     required this.total,
     this.status = 'completed',
+    this.voidReason = '',
     required this.department,
     this.items = const [],
     this.tenderedAmount,

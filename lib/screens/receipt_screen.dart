@@ -172,6 +172,27 @@ class ReceiptScreen extends StatelessWidget {
                           const SizedBox(height: 10),
 
                           // Metadata
+                          if (sale.status == 'voided') ...[
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.symmetric(vertical: 8),
+                              decoration: BoxDecoration(
+                                color: AppColors.error.withValues(alpha: 0.1),
+                                border: Border.all(color: AppColors.error),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: const Text(
+                                'VOIDED RECEIPT',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: AppColors.error,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 1.2,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
                           _ReceiptMetaRow('Receipt #', sale.receiptNumber),
                           _ReceiptMetaRow(
                             'Date & Time',
@@ -183,6 +204,8 @@ class ReceiptScreen extends StatelessWidget {
                           ),
                           _ReceiptMetaRow('Customer', sale.customerName),
                           _ReceiptMetaRow('Sale Type', sale.saleType),
+                          if (sale.status == 'voided' && sale.voidReason.isNotEmpty)
+                            _ReceiptMetaRow('Void Reason', sale.voidReason),
 
                           const SizedBox(height: 10),
                           const _DashedLine(),

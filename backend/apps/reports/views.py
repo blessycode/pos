@@ -4,7 +4,7 @@ from django.utils import timezone
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import permissions
-from apps.sales.models import Sale, SaleItem, Payment
+from apps.sales.models import Sale, SaleItem, Payment, SaleStatus
 from apps.inventory.models import Inventory
 from apps.locations.models import Location
 from apps.products.models import Product
@@ -17,7 +17,9 @@ class DailySalesSummaryView(APIView):
         today = timezone.localdate()
         date_str = request.query_params.get('date', str(today))
 
-        sales_qs = Sale.objects.filter(created_at__date=date_str)
+        sales_qs = Sale.objects.filter(
+            created_at__date=date_str, status=SaleStatus.COMPLETED
+        )
 
         total_revenue = sales_qs.aggregate(total=Sum('total_amount'))['total'] or Decimal('0.0000')
         transactions_count = sales_qs.count()
