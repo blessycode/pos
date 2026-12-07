@@ -359,6 +359,34 @@ class PrimeChoiceRESTAPITests(APITestCase):
         self.assertEqual(audit_response.status_code, status.HTTP_200_OK)
         self.assertGreater(audit_response.data['count'], 0)
 
+    def test_products_allow_same_category_with_blank_or_colliding_sku(self):
+        self.client.force_authenticate(user=self.admin)
+        base_payload = {
+            'category': str(self.category.id),
+            'unit': str(self.unit_bag.id),
+            'department': 'GROCERY',
+            'cost_price': '1.00',
+            'retail_price': '1.50',
+            'wholesale_price': '1.20',
+            'is_active': True,
+        }
+        unit_response = self.client.post('/api/v1/products/', {
+            **base_payload, 'name': 'Test Drink Unit', 'sku': '',
+        }, format='json')
+        self.assertEqual(unit_response.status_code, status.HTTP_201_CREATED)
+        self.assertTrue(unit_response.data['sku'].startswith('AUTO-'))
+
+        box_response = self.client.post('/api/v1/products/', {
+            **base_payload, 'name': 'Test Drink Box', 'sku': unit_response.data['sku'],
+        }, format='json')
+        self.assertEqual(box_response.status_code, status.HTTP_201_CREATED)
+        self.assertNotEqual(box_response.data['sku'], unit_response.data['sku'])
+
+        duplicate_name = self.client.post('/api/v1/products/', {
+            **base_payload, 'name': 'test drink unit', 'sku': '',
+        }, format='json')
+        self.assertEqual(duplicate_name.status_code, status.HTTP_400_BAD_REQUEST)
+
     def test_admin_closes_shift_then_deactivates_cashier(self):
         session = CashSession.objects.create(
             location=self.outlet,

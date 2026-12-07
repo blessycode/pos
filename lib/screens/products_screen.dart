@@ -61,9 +61,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       }
       final isButchery = result['Department'] == 'BUTCHERY';
       final name = result['Product Name']!;
-      final sku = result['SKU']?.isNotEmpty == true
-            ? result['SKU']!
-            : (isButchery ? 'BT-${1000 + DummyData.products.length}' : 'GR-${1000 + DummyData.products.length}');
+      final sku = result['SKU']?.trim() ?? '';
       try {
         await ApiService.instance.createProduct(
           name: name,

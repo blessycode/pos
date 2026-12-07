@@ -453,6 +453,40 @@ class _PosScreenState extends State<PosScreen> {
                       });
                       Navigator.pop(ctx);
                     }
+
+                    Future<void> removeSale() async {
+                      final confirmed = await showDialog<bool>(
+                        context: context,
+                        builder: (confirmCtx) => AlertDialog(
+                          title: const Text('Remove held sale?'),
+                          content: Text(
+                            'Remove the held sale for ${h.customerName ?? 'Walk-in'}? This cannot be undone.',
+                          ),
+                          actions: [
+                            TextButton(
+                              onPressed: () => Navigator.pop(confirmCtx, false),
+                              child: const Text('Cancel'),
+                            ),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(backgroundColor: AppColors.error),
+                              onPressed: () => Navigator.pop(confirmCtx, true),
+                              child: const Text('Remove'),
+                            ),
+                          ],
+                        ),
+                      );
+                      if (confirmed != true) return;
+                      await OfflineStore.instance.deleteHeldSale(h.id);
+                      if (!mounted) return;
+                      setState(() => _heldSales.removeWhere((sale) => sale.id == h.id));
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Held sale removed'),
+                          backgroundColor: AppColors.primary,
+                        ),
+                      );
+                    }
                     return Card(
                       margin: const EdgeInsets.only(bottom: 8),
                       child: ListTile(
@@ -478,18 +512,33 @@ class _PosScreenState extends State<PosScreen> {
                           '${Fmt.time(h.heldAt)} · ${h.saleType} · ${Fmt.usd(h.total)}',
                           style: const TextStyle(fontSize: 11),
                         ),
-                        trailing: ElevatedButton(
-                          onPressed: continueSale,
-                          style: ElevatedButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
+                        trailing: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              height: 28,
+                              child: TextButton.icon(
+                                onPressed: removeSale,
+                                style: TextButton.styleFrom(
+                                  foregroundColor: AppColors.error,
+                                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                                ),
+                                icon: const Icon(Icons.delete_outline, size: 14),
+                                label: const Text('Remove', style: TextStyle(fontSize: 10)),
+                              ),
                             ),
-                          ),
-                          child: const Text(
-                            'Continue',
-                            style: TextStyle(fontSize: 11),
-                          ),
+                            SizedBox(
+                              height: 28,
+                              child: ElevatedButton(
+                                onPressed: continueSale,
+                                style: ElevatedButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(horizontal: 10),
+                                  minimumSize: const Size(0, 28),
+                                ),
+                                child: const Text('Continue', style: TextStyle(fontSize: 10)),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     );

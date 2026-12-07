@@ -1,3 +1,5 @@
+import uuid
+
 from rest_framework import serializers, viewsets, permissions, filters, status
 from rest_framework.response import Response
 from django_filters.rest_framework import DjangoFilterBackend
@@ -19,6 +21,7 @@ class UnitOfMeasurementSerializer(serializers.ModelSerializer):
 
 
 class ProductSerializer(serializers.ModelSerializer):
+    sku = serializers.CharField(required=False, allow_blank=True, trim_whitespace=True)
     category_name = serializers.ReadOnlyField(source='category.name')
     unit_code = serializers.ReadOnlyField(source='unit.short_code')
     unit_allows_decimals = serializers.ReadOnlyField(source='unit.allow_decimals')
@@ -35,6 +38,33 @@ class ProductSerializer(serializers.ModelSerializer):
             'is_active', 'created_at'
         ]
         read_only_fields = ['id', 'created_at']
+
+    def validate_name(self, value):
+        clean_name = value.strip()
+        if not clean_name:
+            raise serializers.ValidationError('Enter a product name.')
+        matching = Product.objects.filter(name__iexact=clean_name, is_active=True)
+        if self.instance is not None:
+            matching = matching.exclude(pk=self.instance.pk)
+        if matching.exists():
+            raise serializers.ValidationError(
+                'An active product with this name already exists. Add the package type, such as Unit or Box, to make the name different.'
+            )
+        return clean_name
+
+    def _generated_sku(self):
+        while True:
+            candidate = f"AUTO-{uuid.uuid4().hex[:12].upper()}"
+            if not Product.objects.filter(sku=candidate).exists():
+                return candidate
+
+    def create(self, validated_data):
+        requested_sku = validated_data.get('sku', '').strip()
+        if not requested_sku or Product.objects.filter(sku=requested_sku).exists():
+            validated_data['sku'] = self._generated_sku()
+        else:
+            validated_data['sku'] = requested_sku
+        return super().create(validated_data)
 
     def to_representation(self, instance):
         data = super().to_representation(instance)
