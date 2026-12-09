@@ -179,6 +179,7 @@ class SaleItem {
   final double quantity;
   final String unit;
   final double unitPrice;
+  final double? unitCostPrice;
   final double lineTotal;
 
   const SaleItem({
@@ -187,6 +188,7 @@ class SaleItem {
     required this.quantity,
     required this.unit,
     required this.unitPrice,
+    this.unitCostPrice,
     required this.lineTotal,
   });
 }
@@ -315,6 +317,8 @@ class Purchase {
   final int itemCount;
   final double total;
   final String receivedDate;
+  final DateTime date;
+  final String department;
   final String status;
 
   const Purchase({
@@ -325,6 +329,8 @@ class Purchase {
     required this.itemCount,
     required this.total,
     required this.receivedDate,
+    required this.date,
+    required this.department,
     required this.status,
   });
 }
@@ -449,14 +455,22 @@ class DummyData {
   static double get grossProfit {
     double profit = 0;
     for (final sale in sales.where((s) => s.status == 'completed')) {
+      var costOfGoods = 0.0;
       for (final item in sale.items) {
         final product = products.where((p) => p.id == item.productId).firstOrNull;
-        if (product != null) profit += (item.unitPrice - product.costPrice) * item.quantity;
+        final cost = item.unitCostPrice ?? product?.costPrice;
+        if (cost != null) costOfGoods += cost * item.quantity;
       }
+      profit += sale.subtotal - sale.discount - costOfGoods;
     }
     return profit;
   }
-  static double get grossMargin => totalSales > 0 ? grossProfit / totalSales * 100 : 0;
+  static double get grossMargin {
+    final netSalesBeforeTax = sales
+        .where((sale) => sale.status == 'completed')
+        .fold<double>(0, (sum, sale) => sum + sale.subtotal - sale.discount);
+    return netSalesBeforeTax > 0 ? grossProfit / netSalesBeforeTax * 100 : 0;
+  }
   static int get lowStockCount => products.where((p) => p.isLowStock).length;
   static int get outOfStockCount => products.where((p) => p.isOutOfStock).length;
   static double get inventoryCostValue => products.where((p) => p.isActive).fold(0.0, (sum, p) => sum + p.costPrice * p.stock);

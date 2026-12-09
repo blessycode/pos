@@ -68,6 +68,8 @@ from apps.reports.views import (
 from apps.exports.views import (
     ExportSalesExcelView,
     ExportInventoryExcelView,
+    ExportGrossProfitExcelView,
+    ExportManagementReportExcelView,
     ExportReceiptPdfView
 )
 
@@ -118,6 +120,8 @@ urlpatterns = [
     # Data Exports
     path('api/v1/exports/sales/excel/', ExportSalesExcelView.as_view(), name='export_sales_excel'),
     path('api/v1/exports/inventory/excel/', ExportInventoryExcelView.as_view(), name='export_inventory_excel'),
+    path('api/v1/exports/gross-profit/excel/', ExportGrossProfitExcelView.as_view(), name='export_gross_profit_excel'),
+    path('api/v1/exports/management/excel/', ExportManagementReportExcelView.as_view(), name='export_management_report_excel'),
     path('api/v1/exports/receipts/<str:receipt_number>/pdf/', ExportReceiptPdfView.as_view(), name='export_receipt_pdf'),
 
     # CRUD ViewSets

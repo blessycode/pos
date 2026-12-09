@@ -50,6 +50,44 @@ class FileExportService {
     );
   }
 
+  static Future<void> saveGrossProfitExcel({
+    required String start,
+    required String end,
+    required String department,
+  }) async {
+    final bytes = await ApiService.instance.downloadGrossProfitExcel(
+      start: start,
+      end: end,
+      department: department,
+    );
+    await _save(
+      name: 'prime_choice_gross_profit',
+      bytes: bytes,
+      extension: 'xlsx',
+      mimeType: MimeType.microsoftExcel,
+    );
+  }
+
+  static Future<void> saveManagementReportExcel({
+    required String type,
+    required String start,
+    required String end,
+    required String department,
+  }) async {
+    final bytes = await ApiService.instance.downloadManagementReportExcel(
+      type: type,
+      start: start,
+      end: end,
+      department: department,
+    );
+    await _save(
+      name: 'prime_choice_${type}_report',
+      bytes: bytes,
+      extension: 'xlsx',
+      mimeType: MimeType.microsoftExcel,
+    );
+  }
+
   static Future<void> saveReceiptPdf(String receiptNumber) async {
     final bytes = await ApiService.instance.downloadReceiptPdf(receiptNumber);
     await _save(

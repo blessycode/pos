@@ -299,7 +299,9 @@ class ApiService {
         items: ((row['items'] as List?) ?? const []).map((item) => SaleItem(
           productId: '${item['product']}', productName: '${item['product_name']}',
           quantity: _number(item['quantity']), unit: '${item['product_unit'] ?? ''}',
-          unitPrice: _number(item['unit_sale_price']), lineTotal: _number(item['line_total']),
+          unitPrice: _number(item['unit_sale_price']),
+          unitCostPrice: _number(item['unit_cost_price']),
+          lineTotal: _number(item['line_total']),
         )).toList(),
       );
     }).toList();
@@ -373,12 +375,14 @@ class ApiService {
         balanceOwed: _number(row['balance']), isActive: row['is_active'] != false,
       )).toList();
       DummyData.purchases = (managementResults[3] as List).map((row) {
-        final date = DateTime.tryParse('${row['received_at'] ?? row['created_at']}');
+        final date = DateTime.tryParse('${row['received_at'] ?? row['created_at']}') ?? DateTime.now();
+        final destination = locationById['${row['destination_location']}'];
         final status = '${row['status']}';
         return Purchase(
           id: '${row['id']}', poNumber: '${row['po_number']}', supplierName: '${row['supplier_name']}',
           destination: '${row['destination_location_name']}', itemCount: ((row['items'] as List?) ?? const []).length,
-          total: _number(row['total_cost']), receivedDate: date == null ? '' : Fmt.date(date.toLocal()),
+          total: _number(row['total_cost']), receivedDate: Fmt.date(date.toLocal()),
+          date: date, department: '${destination?['department'] ?? ''}',
           status: status.isEmpty ? '' : '${status[0]}${status.substring(1).toLowerCase()}',
         );
       }).toList();
@@ -818,6 +822,34 @@ class ApiService {
 
   Future<Uint8List> downloadInventoryExcel() => _download('/exports/inventory/excel/');
 
+  Future<Uint8List> downloadGrossProfitExcel({
+    required String start,
+    required String end,
+    required String department,
+  }) {
+    final query = Uri(queryParameters: {
+      'start': start,
+      'end': end,
+      if (department != 'All') 'department': department,
+    }).query;
+    return _download('/exports/gross-profit/excel/?$query');
+  }
+
+  Future<Uint8List> downloadManagementReportExcel({
+    required String type,
+    required String start,
+    required String end,
+    required String department,
+  }) {
+    final query = Uri(queryParameters: {
+      'type': type,
+      'start': start,
+      'end': end,
+      if (department != 'All') 'department': department,
+    }).query;
+    return _download('/exports/management/excel/?$query');
+  }
+
   Future<Uint8List> _download(String path) async {
     final uri = Uri.parse('$baseUrl$path');
     try {
@@ -955,7 +987,8 @@ class ApiService {
         return SaleItem(
           productId: product.id, productName: product.name,
           quantity: quantity, unit: product.unit,
-          unitPrice: price, lineTotal: price * quantity,
+          unitPrice: price, unitCostPrice: product.costPrice,
+          lineTotal: price * quantity,
         );
       }).toList();
       final subtotal = localItems.fold<double>(0, (sum, item) => sum + item.lineTotal);

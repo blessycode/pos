@@ -14,8 +14,13 @@ from reportlab.lib.colors import HexColor, white
 from reportlab.pdfgen import canvas
 from reportlab.lib.utils import ImageReader, simpleSplit
 
-from apps.sales.models import Sale, SaleItem
+from apps.sales.models import Sale, SaleItem, SaleStatus
 from apps.inventory.models import Inventory
+from apps.expenses.models import Expense
+from apps.cash_sessions.models import CashSession
+from apps.customers.models import Customer
+from apps.suppliers.models import Supplier
+from apps.purchases.models import Purchase
 
 class ExportSalesExcelView(APIView):
     permission_classes = [IsManagerOrAdmin]
@@ -134,6 +139,179 @@ class ExportInventoryExcelView(APIView):
             content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         )
         response['Content-Disposition'] = 'attachment; filename="prime_choice_inventory_report.xlsx"'
+        return response
+
+
+class ExportGrossProfitExcelView(APIView):
+    permission_classes = [IsManagerOrAdmin]
+
+    def get(self, request):
+        items = SaleItem.objects.filter(
+            sale__status=SaleStatus.COMPLETED,
+        ).select_related('sale', 'sale__location', 'product')
+        start = request.query_params.get('start')
+        end = request.query_params.get('end')
+        department = request.query_params.get('department')
+        if start:
+            items = items.filter(sale__created_at__date__gte=start)
+        if end:
+            items = items.filter(sale__created_at__date__lt=end)
+        if department and department != 'All':
+            items = items.filter(sale__location__department=department)
+
+        rows = {}
+        for item in items:
+            sale = item.sale
+            discount_factor = (
+                (sale.subtotal_amount - sale.discount_amount) / sale.subtotal_amount
+                if sale.subtotal_amount else Decimal('1')
+            )
+            revenue = item.unit_sale_price * item.quantity * discount_factor
+            cost = item.unit_cost_price * item.quantity
+            row = rows.setdefault(str(item.product_id), {
+                'sku': item.product.sku, 'name': item.product.name,
+                'quantity': Decimal('0'), 'revenue': Decimal('0'),
+                'cost': Decimal('0'),
+            })
+            row['quantity'] += item.quantity
+            row['revenue'] += revenue
+            row['cost'] += cost
+
+        wb = openpyxl.Workbook()
+        ws = wb.active
+        ws.title = 'Gross Profit'
+        headers = [
+            'Product SKU', 'Product Name', 'Quantity Sold', 'Net Sales ($)',
+            'Cost of Goods ($)', 'Gross Profit ($)', 'Gross Margin (%)',
+        ]
+        ws.append(headers)
+        header_fill = PatternFill(start_color='7C3AED', end_color='7C3AED', fill_type='solid')
+        for cell in ws[1]:
+            cell.font = Font(name='Calibri', size=11, bold=True, color='FFFFFF')
+            cell.fill = header_fill
+            cell.alignment = Alignment(horizontal='center')
+
+        total_revenue = Decimal('0')
+        total_cost = Decimal('0')
+        ordered = sorted(rows.values(), key=lambda row: row['revenue'] - row['cost'], reverse=True)
+        for row in ordered:
+            profit = row['revenue'] - row['cost']
+            margin = profit / row['revenue'] * 100 if row['revenue'] else Decimal('0')
+            total_revenue += row['revenue']
+            total_cost += row['cost']
+            ws.append([
+                row['sku'], row['name'], float(row['quantity']),
+                round(float(row['revenue']), 2), round(float(row['cost']), 2),
+                round(float(profit), 2), round(float(margin), 2),
+            ])
+        total_profit = total_revenue - total_cost
+        total_margin = total_profit / total_revenue * 100 if total_revenue else Decimal('0')
+        ws.append([])
+        ws.append([
+            '', 'TOTAL', '', round(float(total_revenue), 2),
+            round(float(total_cost), 2), round(float(total_profit), 2),
+            round(float(total_margin), 2),
+        ])
+        for cell in ws[ws.max_row]:
+            cell.font = Font(bold=True)
+        for column in ws.columns:
+            width = max(len(str(cell.value or '')) for cell in column) + 3
+            ws.column_dimensions[openpyxl.utils.get_column_letter(column[0].column)].width = max(width, 14)
+
+        output = io.BytesIO()
+        wb.save(output)
+        response = HttpResponse(
+            output.getvalue(),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        response['Content-Disposition'] = 'attachment; filename="prime_choice_gross_profit.xlsx"'
+        return response
+
+
+class ExportManagementReportExcelView(APIView):
+    permission_classes = [IsManagerOrAdmin]
+
+    def get(self, request):
+        report_type = request.query_params.get('type', '')
+        start = request.query_params.get('start')
+        end = request.query_params.get('end')
+        department = request.query_params.get('department')
+        wb = openpyxl.Workbook()
+        ws = wb.active
+
+        if report_type == 'expenses':
+            ws.title = 'Operating Expenses'
+            headers = ['Date', 'Reference', 'Description', 'Category', 'Location', 'Payment Method', 'Amount ($)']
+            queryset = Expense.objects.select_related('location').order_by('-date', '-created_at')
+            if start: queryset = queryset.filter(date__gte=start)
+            if end: queryset = queryset.filter(date__lt=end)
+            if department and department != 'All': queryset = queryset.filter(location__department=department)
+            rows = [[e.date, e.receipt_voucher, e.title, e.get_category_display(), e.location.name, e.payment_method, float(e.amount)] for e in queryset]
+        elif report_type == 'purchases':
+            ws.title = 'Purchases'
+            headers = ['PO Number', 'Date', 'Supplier', 'Destination', 'Status', 'Item Lines', 'Total Cost ($)']
+            queryset = Purchase.objects.select_related('supplier', 'destination_location').prefetch_related('items').order_by('-created_at')
+            if start: queryset = queryset.filter(created_at__date__gte=start)
+            if end: queryset = queryset.filter(created_at__date__lt=end)
+            if department and department != 'All': queryset = queryset.filter(destination_location__department=department)
+            rows = [[p.po_number, (p.received_at or p.created_at).strftime('%Y-%m-%d %H:%M'), p.supplier.name, p.destination_location.name, p.status, p.items.count(), float(p.total_cost)] for p in queryset]
+        elif report_type == 'credit':
+            ws.title = 'Customer Credit'
+            headers = ['Customer', 'Phone', 'Credit Limit ($)', 'Outstanding ($)', 'Available ($)', 'Utilization (%)']
+            queryset = Customer.objects.filter(current_balance__gt=0).order_by('-current_balance')
+            rows = []
+            for customer in queryset:
+                available = max(Decimal('0'), customer.credit_limit - customer.current_balance)
+                utilization = customer.current_balance / customer.credit_limit * 100 if customer.credit_limit else Decimal('0')
+                rows.append([customer.name, customer.phone, float(customer.credit_limit), float(customer.current_balance), float(available), round(float(utilization), 2)])
+        elif report_type == 'suppliers':
+            ws.title = 'Supplier Payables'
+            headers = ['Supplier Code', 'Supplier', 'Contact Person', 'Phone', 'Email', 'Balance Owed ($)', 'Active']
+            queryset = Supplier.objects.filter(balance__gt=0).order_by('-balance')
+            rows = [[s.code, s.name, s.contact_person, s.phone, s.email, float(s.balance), 'Yes' if s.is_active else 'No'] for s in queryset]
+        elif report_type == 'cashiers':
+            ws.title = 'Cashier Performance'
+            headers = ['Cashier', 'Sales ($)', 'Transactions', 'Shifts', 'Absolute Variance ($)']
+            sales = Sale.objects.filter(status=SaleStatus.COMPLETED).select_related('cashier', 'location')
+            sessions = CashSession.objects.select_related('operator', 'location')
+            if start:
+                sales = sales.filter(created_at__date__gte=start)
+                sessions = sessions.filter(opened_at__date__gte=start)
+            if end:
+                sales = sales.filter(created_at__date__lt=end)
+                sessions = sessions.filter(opened_at__date__lt=end)
+            if department and department != 'All':
+                sales = sales.filter(location__department=department)
+                sessions = sessions.filter(location__department=department)
+            data = {}
+            for sale in sales:
+                name = sale.cashier.username if sale.cashier_id else 'Deleted cashier'
+                row = data.setdefault(name, {'sales': Decimal('0'), 'transactions': 0, 'shifts': 0, 'variance': Decimal('0')})
+                row['sales'] += sale.total_amount
+                row['transactions'] += 1
+            for session in sessions:
+                name = session.operator.username if session.operator_id else 'Deleted cashier'
+                row = data.setdefault(name, {'sales': Decimal('0'), 'transactions': 0, 'shifts': 0, 'variance': Decimal('0')})
+                row['shifts'] += 1
+                row['variance'] += abs(session.variance or Decimal('0'))
+            rows = [[name, float(values['sales']), values['transactions'], values['shifts'], float(values['variance'])] for name, values in sorted(data.items(), key=lambda item: item[1]['sales'], reverse=True)]
+        else:
+            return HttpResponse('Unknown report type', status=400)
+
+        ws.append(headers)
+        fill = PatternFill(start_color='087443', end_color='087443', fill_type='solid')
+        for cell in ws[1]:
+            cell.font = Font(bold=True, color='FFFFFF')
+            cell.fill = fill
+        for row in rows:
+            ws.append(row)
+        for column in ws.columns:
+            width = max(len(str(cell.value or '')) for cell in column) + 3
+            ws.column_dimensions[openpyxl.utils.get_column_letter(column[0].column)].width = max(width, 13)
+        output = io.BytesIO()
+        wb.save(output)
+        response = HttpResponse(output.getvalue(), content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        response['Content-Disposition'] = f'attachment; filename="prime_choice_{report_type}_report.xlsx"'
         return response
 
 
