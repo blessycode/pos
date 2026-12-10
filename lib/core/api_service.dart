@@ -28,6 +28,10 @@ class ApiService {
   );
   String? _accessToken;
   String? _refreshToken;
+  List<dynamic> _cachedLocations = const [];
+  DateTime? _locationsCachedAt;
+  Future<List<dynamic>>? _locationsInFlight;
+  DateTime? _offlineCacheUpdatedAt;
 
   Future<AppUser> login(String identifier, String secret) async {
     // Cashiers use a 4-8 digit PIN; management uses a full password.
@@ -225,6 +229,10 @@ class ApiService {
   Future<void> logout() async {
     _accessToken = null;
     _refreshToken = null;
+    _cachedLocations = const [];
+    _locationsCachedAt = null;
+    _locationsInFlight = null;
+    _offlineCacheUpdatedAt = null;
     await _storage.delete(key: _accessKey);
     await _storage.delete(key: _refreshKey);
     await _storage.delete(key: _userKey);
@@ -235,7 +243,11 @@ class ApiService {
 
   Future<List<dynamic>> _all(String path, {int? limit}) async {
     final rows = <dynamic>[];
-    String? next = path;
+    final initial = Uri.parse(path);
+    String? next = initial.replace(queryParameters: {
+      ...initial.queryParameters,
+      'page_size': '${limit == null ? 100 : limit.clamp(1, 100)}',
+    }).toString();
     while (next != null) {
       final data = await _send('GET', next, absolute: next.startsWith('http'));
       if (data is List) { rows.addAll(data); break; }
@@ -252,7 +264,8 @@ class ApiService {
   Future<void> refreshBusinessData() async {
     final results = await Future.wait([
       _all('/products/'), _all('/inventory/'), _all('/categories/'),
-      _all('/customers/'), _all('/sales/?ordering=-created_at', limit: 100), _all('/cash-sessions/'),
+      _all('/customers/'), _all('/sales/?ordering=-created_at', limit: 100),
+      _all('/cash-sessions/?ordering=-opened_at', limit: 100),
       _all('/locations/'), _send('GET', '/settings/exchange-rate/'),
     ]);
     final inventory = results[1] as List;
@@ -261,6 +274,8 @@ class ApiService {
       stock.update('${row['product']}', (value) => value + _number(row['quantity_on_hand']), ifAbsent: () => _number(row['quantity_on_hand']));
     }
     final locations = results[6] as List;
+    _cachedLocations = locations;
+    _locationsCachedAt = DateTime.now();
     final locationById = {for (final row in locations) '${row['id']}': row};
     DummyData.locationIds = {for (final row in locations) if (row['is_active'] != false) '${row['department']}': '${row['id']}'};
     DummyData.locationsByName = {
@@ -403,6 +418,246 @@ class ApiService {
     }
   }
 
+  Future<List<dynamic>> _locations({bool force = false}) async {
+    final fresh = _locationsCachedAt != null &&
+        DateTime.now().difference(_locationsCachedAt!) < const Duration(minutes: 10);
+    if (!force && fresh && _cachedLocations.isNotEmpty) return _cachedLocations;
+    if (_locationsInFlight != null) return _locationsInFlight!;
+    final request = _all('/locations/');
+    _locationsInFlight = request;
+    try {
+      _cachedLocations = await request;
+      _locationsCachedAt = DateTime.now();
+      DummyData.locationIds = {
+        for (final row in _cachedLocations)
+          if (row['is_active'] != false) '${row['department']}': '${row['id']}',
+      };
+      DummyData.locationsByName = {
+        for (final row in _cachedLocations)
+          if (row['is_active'] != false) '${row['name']}': '${row['id']}',
+      };
+      return _cachedLocations;
+    } finally {
+      _locationsInFlight = null;
+    }
+  }
+
+  Future<void> _refreshCatalog() async {
+    final results = await Future.wait([
+      _all('/products/'),
+      _all('/inventory/'),
+      _all('/categories/'),
+      _locations(),
+    ]);
+    final inventory = results[1] as List;
+    final stock = <String, double>{};
+    for (final row in inventory) {
+      stock.update(
+        '${row['product']}',
+        (value) => value + _number(row['quantity_on_hand']),
+        ifAbsent: () => _number(row['quantity_on_hand']),
+      );
+    }
+    DummyData.products = (results[0] as List)
+        .where((row) => row['is_active'] != false)
+        .map((row) => Product(
+              id: '${row['id']}', name: '${row['name']}', sku: '${row['sku']}',
+              barcode: row['barcode']?.toString(), plu: row['plu']?.toString(),
+              category: '${row['category_name'] ?? ''}', department: '${row['department']}',
+              unit: '${row['unit_code'] ?? ''}', costPrice: _number(row['cost_price']),
+              retailPrice: _number(row['retail_price']), wholesalePrice: _number(row['wholesale_price']),
+              stock: stock['${row['id']}'] ?? 0, reorderLevel: _number(row['reorder_threshold']),
+              isWeighed: row['is_weighed'] == true, isActive: row['is_active'] != false,
+              taxRate: _number(row['tax_rate']),
+            ))
+        .toList();
+    DummyData.categories = (results[2] as List)
+        .map((row) => Category(
+              id: '${row['id']}', name: '${row['name']}', department: '${row['department']}',
+            ))
+        .toList();
+  }
+
+  Future<void> _refreshCustomers() async {
+    final rows = await _all('/customers/');
+    DummyData.customers = rows.map((row) => Customer(
+          id: '${row['id']}', name: '${row['name']}', phone: row['phone']?.toString(),
+          email: row['email']?.toString(), address: row['address']?.toString(),
+          creditLimit: _number(row['credit_limit']), outstandingBalance: _number(row['current_balance']),
+          isActive: row['is_active'] != false,
+        )).toList();
+  }
+
+  Future<void> _refreshSales() async {
+    final results = await Future.wait([
+      _all('/sales/?ordering=-created_at', limit: 100),
+      _locations(),
+    ]);
+    final locations = results[1] as List;
+    final locationById = {for (final row in locations) '${row['id']}': row};
+    DummyData.sales = (results[0] as List).map((row) {
+      final location = locationById['${row['location']}'];
+      final payments = (row['payments'] as List?) ?? const [];
+      return Sale(
+        id: '${row['id']}', receiptNumber: '${row['receipt_number']}',
+        dateTime: DateTime.tryParse('${row['created_at']}') ?? DateTime.now(),
+        customerName: '${row['customer_name']}'.isEmpty ? 'Walk-in' : '${row['customer_name']}',
+        cashierName: '${row['cashier_name']}', tillNumber: '${row['till_number'] ?? 'TILL-01'}',
+        saleType: '${row['sale_type']}', paymentMethod: payments.isEmpty ? '' : '${payments.first['method']}',
+        subtotal: _number(row['subtotal_amount']), discount: _number(row['discount_amount']),
+        tax: _number(row['tax_amount']), total: _number(row['total_amount']),
+        status: '${row['status']}'.toLowerCase(), department: '${location?['department'] ?? ''}',
+        voidReason: row['void_reason']?.toString() ?? '',
+        items: ((row['items'] as List?) ?? const []).map((item) => SaleItem(
+              productId: '${item['product']}', productName: '${item['product_name']}',
+              quantity: _number(item['quantity']), unit: '${item['product_unit'] ?? ''}',
+              unitPrice: _number(item['unit_sale_price']), unitCostPrice: _number(item['unit_cost_price']),
+              lineTotal: _number(item['line_total']),
+            )).toList(),
+      );
+    }).toList();
+  }
+
+  void _applyCheckoutResponse(
+    Map<String, dynamic> row,
+    String department,
+    List<Map<String, dynamic>> requestedItems,
+  ) {
+    final payments = (row['payments'] as List?) ?? const [];
+    final sale = Sale(
+      id: '${row['id']}', receiptNumber: '${row['receipt_number']}',
+      dateTime: DateTime.tryParse('${row['created_at']}') ?? DateTime.now(),
+      customerName: '${row['customer_name']}'.isEmpty ? 'Walk-in' : '${row['customer_name']}',
+      cashierName: '${row['cashier_name']}', tillNumber: '${row['till_number'] ?? department}',
+      saleType: '${row['sale_type']}', paymentMethod: payments.isEmpty ? '' : '${payments.first['method']}',
+      subtotal: _number(row['subtotal_amount']), discount: _number(row['discount_amount']),
+      tax: _number(row['tax_amount']), total: _number(row['total_amount']),
+      status: '${row['status']}'.toLowerCase(), department: department,
+      items: ((row['items'] as List?) ?? const []).map((item) => SaleItem(
+            productId: '${item['product']}', productName: '${item['product_name']}',
+            quantity: _number(item['quantity']), unit: '${item['product_unit'] ?? ''}',
+            unitPrice: _number(item['unit_sale_price']), unitCostPrice: _number(item['unit_cost_price']),
+            lineTotal: _number(item['line_total']),
+          )).toList(),
+    );
+    DummyData.sales.removeWhere((existing) => existing.id == sale.id);
+    DummyData.sales.insert(0, sale);
+    if (DummyData.sales.length > 100) {
+      DummyData.sales.removeRange(100, DummyData.sales.length);
+    }
+    final sold = <String, double>{
+      for (final item in requestedItems)
+        '${item['product_id']}': _number(item['quantity']),
+    };
+    DummyData.products = DummyData.products.map((product) {
+      final quantity = sold[product.id];
+      return quantity == null
+          ? product
+          : product.withStock((product.stock - quantity).clamp(0.0, double.infinity).toDouble());
+    }).toList();
+  }
+
+  Future<void> _refreshSessionsAndCashiers() async {
+    final includeCashiers = DummyData.currentUser.role != UserRole.cashier;
+    final results = await Future.wait([
+      _all('/cash-sessions/?ordering=-opened_at', limit: 100),
+      if (includeCashiers) _all('/users/?role=CASHIER&is_active=true'),
+      _locations(),
+    ]);
+    final locations = results[includeCashiers ? 2 : 1] as List;
+    final locationById = {for (final row in locations) '${row['id']}': row};
+    DummyData.cashSessions = (results[0] as List).map((row) {
+      final location = locationById['${row['location']}'];
+      return CashSession(
+        id: '${row['id']}', tillNumber: '${row['till_number']}', locationName: '${row['location_name']}',
+        department: '${location?['department'] ?? ''}', operatorName: '${row['operator_name']}',
+        operatorId: '${row['operator']}', openedAt: DateTime.tryParse('${row['opened_at']}') ?? DateTime.now(),
+        closedAt: DateTime.tryParse('${row['closed_at']}'), openingFloat: _number(row['opening_float']),
+        cashSales: _number(row['cash_sales']), expectedCash: _number(row['expected_cash']),
+        actualCash: row['closing_cash'] == null ? null : _number(row['closing_cash']),
+        variance: row['variance'] == null ? null : _number(row['variance']), status: '${row['status']}',
+      );
+    }).toList();
+    if (!includeCashiers) return;
+    DummyData.cashiers = (results[1] as List).map((row) {
+      final location = locationById[row['default_location']?.toString()];
+      final name = '${row['first_name'] ?? ''} ${row['last_name'] ?? ''}'.trim();
+      final sessions = DummyData.cashSessions.where((session) => session.operatorId == '${row['id']}');
+      final open = sessions.where((session) => session.isOpen);
+      return CashierOperator(
+        id: '${row['id']}', username: '${row['username'] ?? ''}', code: '${row['operator_id'] ?? ''}',
+        name: name.isEmpty ? '${row['username']}' : name, phone: '${row['phone'] ?? ''}',
+        department: '${location?['department'] ?? ''}',
+        currentAssignment: open.isEmpty ? null : open.first.tillNumber,
+        totalShifts: sessions.length, onDuty: open.isNotEmpty,
+      );
+    }).toList();
+  }
+
+  Future<void> _refreshExpenses() async {
+    final results = await Future.wait([_all('/expenses/'), _locations()]);
+    final locationById = {for (final row in results[1] as List) '${row['id']}': row};
+    const labels = {
+      'UTILITIES': 'Electricity', 'MAINTENANCE': 'Maintenance',
+      'SUPPLIES': 'Packaging', 'TRANSPORT': 'Transport',
+      'STAFF': 'Wages', 'OTHER': 'Other',
+    };
+    DummyData.expenses = (results[0] as List).map((row) {
+      final location = locationById['${row['location']}'];
+      final department = '${location?['department'] ?? ''}';
+      return Expense(
+        id: '${row['id']}',
+        reference: '${row['receipt_voucher'] ?? ''}'.isEmpty ? '${row['id']}'.substring(0, 8) : '${row['receipt_voucher']}',
+        category: labels['${row['category']}'] ?? '${row['category']}', description: '${row['title']}',
+        allocation: department == 'GROCERY' ? 'Grocery' : department == 'BUTCHERY' ? 'Butchery' : '${row['location_name'] ?? 'Business-Wide'}',
+        paymentMethod: '${row['payment_method']}', amount: _number(row['amount']),
+        date: DateTime.tryParse('${row['date']}') ?? DateTime.now(),
+      );
+    }).toList();
+  }
+
+  Future<void> _refreshSuppliers() async {
+    final rows = await _all('/suppliers/');
+    DummyData.suppliers = rows.map((row) => Supplier(
+          id: '${row['id']}', name: '${row['name']}', code: '${row['code']}',
+          contactPerson: row['contact_person']?.toString(), phone: row['phone']?.toString(),
+          email: row['email']?.toString(), address: row['address']?.toString(),
+          balanceOwed: _number(row['balance']), isActive: row['is_active'] != false,
+        )).toList();
+  }
+
+  Future<void> _refreshPurchases() async {
+    final results = await Future.wait([_all('/purchases/'), _locations()]);
+    final locationById = {for (final row in results[1] as List) '${row['id']}': row};
+    DummyData.purchases = (results[0] as List).map((row) {
+      final date = DateTime.tryParse('${row['received_at'] ?? row['created_at']}') ?? DateTime.now();
+      final destination = locationById['${row['destination_location']}'];
+      final status = '${row['status']}';
+      return Purchase(
+        id: '${row['id']}', poNumber: '${row['po_number']}', supplierName: '${row['supplier_name']}',
+        destination: '${row['destination_location_name']}', itemCount: ((row['items'] as List?) ?? const []).length,
+        total: _number(row['total_cost']), receivedDate: Fmt.date(date.toLocal()), date: date,
+        department: '${destination?['department'] ?? ''}',
+        status: status.isEmpty ? '' : '${status[0]}${status.substring(1).toLowerCase()}',
+      );
+    }).toList();
+  }
+
+  Future<void> _refreshTransfers() async {
+    final rows = await _all('/transfers/');
+    DummyData.transfers = rows.map((row) {
+      final date = DateTime.tryParse('${row['created_at']}');
+      final status = '${row['status']}';
+      return StockTransfer(
+        id: '${row['id']}', transferNumber: '${row['transfer_number']}',
+        source: '${row['source_location_name']}', destination: '${row['destination_location_name']}',
+        itemCount: ((row['items'] as List?) ?? const []).length,
+        createdDate: date == null ? '' : Fmt.date(date.toLocal()),
+        status: status.isEmpty ? '' : '${status[0]}${status.substring(1).toLowerCase()}',
+      );
+    }).toList();
+  }
+
   Future<void> refreshAuditLogs() async {
     final rows = await _all('/audit-logs/', limit: 100);
     DummyData.auditLogs = rows.map((row) {
@@ -475,12 +730,19 @@ class ApiService {
       'phone': phone.trim(), 'role': 'CASHIER', 'operator_id': operatorId.trim(),
       'password': password, 'pin': pin, 'default_location': locationId, 'is_active': true,
     });
-    await refreshBusinessData();
+    await _refreshSessionsAndCashiers();
   }
 
   Future<void> refreshOfflineCache() async {
     final data = await _send('GET', '/offline/bootstrap/') as Map<String, dynamic>;
     await OfflineStore.instance.replaceBootstrap(data);
+    _offlineCacheUpdatedAt = DateTime.now();
+  }
+
+  Future<void> _refreshOfflineCacheIfStale() async {
+    final fresh = _offlineCacheUpdatedAt != null &&
+        DateTime.now().difference(_offlineCacheUpdatedAt!) < const Duration(minutes: 15);
+    if (!fresh) await refreshOfflineCache();
   }
 
   Future<void> updateCashier({
@@ -511,7 +773,7 @@ class ApiService {
     if (password.isNotEmpty) body['password'] = password;
     if (pin.isNotEmpty) body['pin'] = pin;
     await _send('PATCH', '/users/$id/', body: body);
-    await refreshBusinessData();
+    await _refreshSessionsAndCashiers();
   }
 
   Future<void> createCustomer({
@@ -529,7 +791,7 @@ class ApiService {
       'credit_limit': creditLimit,
       'is_active': true,
     });
-    await refreshBusinessData();
+    await _refreshCustomers();
   }
 
   Future<void> createExpense({
@@ -562,7 +824,7 @@ class ApiService {
       'receipt_voucher': reference.trim(),
       'notes': allocation == 'Business-Wide' ? 'Business-Wide allocation' : '',
     });
-    await refreshBusinessData();
+    await _refreshExpenses();
   }
 
   Future<void> createSupplier({
@@ -584,7 +846,7 @@ class ApiService {
       'balance': openingBalance,
       'is_active': true,
     });
-    await refreshBusinessData();
+    await _refreshSuppliers();
   }
 
   Future<void> updateSupplierBalance(Supplier supplier, double newBalance) async {
@@ -598,7 +860,7 @@ class ApiService {
       'balance': newBalance,
       'is_active': supplier.isActive,
     });
-    await refreshBusinessData();
+    await _refreshSuppliers();
   }
 
   Future<void> receivePurchase({
@@ -618,7 +880,7 @@ class ApiService {
       ],
     }) as Map<String, dynamic>;
     await _send('POST', '/purchases/${purchase['id']}/receive/', body: const {});
-    await refreshBusinessData();
+    await Future.wait([_refreshCatalog(), _refreshPurchases(), _refreshSuppliers()]);
   }
 
   Future<void> createAndReceiveTransfer({
@@ -640,7 +902,7 @@ class ApiService {
     final id = transfer['id'];
     await _send('POST', '/transfers/$id/dispatch/', body: const {});
     await _send('POST', '/transfers/$id/receive/', body: const {});
-    await refreshBusinessData();
+    await Future.wait([_refreshCatalog(), _refreshTransfers()]);
   }
 
   Future<void> recordCustomerPayment({
@@ -665,7 +927,7 @@ class ApiService {
       'currency': isZwg ? 'ZWG' : 'USD',
       'method': method,
     });
-    await refreshBusinessData();
+    await _refreshCustomers();
   }
 
   Future<void> createProduct({
@@ -741,7 +1003,7 @@ class ApiService {
         refresh: false,
       );
     }
-    await refreshBusinessData();
+    await _refreshCatalog();
   }
 
   Future<void> updateProduct({
@@ -759,7 +1021,7 @@ class ApiService {
       'wholesale_price': wholesalePrice,
       'reorder_threshold': reorderLevel,
     });
-    await refreshBusinessData();
+    await _refreshCatalog();
   }
 
   Future<void> updateExchangeRate(double rate) async {
@@ -784,17 +1046,17 @@ class ApiService {
       'quantity_delta': quantityDelta,
       'reason': reason,
     });
-    if (refresh) await refreshBusinessData();
+    if (refresh) await _refreshCatalog();
   }
 
   Future<void> deleteCashier(String id) async {
     await _send('DELETE', '/users/$id/');
-    await refreshBusinessData();
+    await _refreshSessionsAndCashiers();
   }
 
   Future<String> deleteProduct(String id) async {
     final response = await _send('DELETE', '/products/$id/');
-    await refreshBusinessData();
+    await _refreshCatalog();
     return response is Map && response['detail'] != null
         ? response['detail'].toString()
         : 'Product deleted.';
@@ -814,7 +1076,9 @@ class ApiService {
     await _send('POST', '/sales/$saleId/void/', body: {
       'reason': reason.trim(),
     });
-    await refreshBusinessData();
+    await Future.wait([
+      _refreshSales(), _refreshCatalog(), _refreshCustomers(), _refreshSessionsAndCashiers(),
+    ]);
     await refreshAuditLogs();
   }
 
@@ -883,14 +1147,14 @@ class ApiService {
       'location_id': locationId, 'till_number': tillNumber, 'opening_float': openingFloat,
       'operator_id': cashier.id,
     });
-    await refreshBusinessData();
+    await _refreshSessionsAndCashiers();
   }
 
   Future<void> closeCashSession(CashSession session, double closingCash, String notes) async {
     await _send('POST', '/cash-sessions/close/', body: {
       'session_id': session.id, 'closing_cash': closingCash, 'notes': notes,
     });
-    await refreshBusinessData();
+    await _refreshSessionsAndCashiers();
   }
 
   Future<Map<String, dynamic>> syncNow() async {
@@ -951,10 +1215,17 @@ class ApiService {
     try {
       final data = await _send('POST', '/sales/checkout/', body: body)
           as Map<String, dynamic>;
-      await refreshBusinessData();
+      _applyCheckoutResponse(data, department, items);
+      await _refreshSessionsAndCashiers();
+      if (method == 'STORE_CREDIT') await _refreshCustomers();
       try {
         final sync = await syncPendingSales();
-        if (sync['pending'] == 0) await refreshOfflineCache();
+        if ((sync['synced'] as int? ?? 0) > 0) {
+          await Future.wait([_refreshSales(), _refreshCatalog()]);
+        }
+        if (DummyData.currentUser.isCashier) {
+          unawaited(_refreshOfflineCacheIfStale());
+        }
       } catch (_) {}
       return '${data['id']}';
     } on ApiException catch (error) {

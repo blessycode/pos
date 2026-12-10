@@ -89,6 +89,16 @@ class Product {
       !isActive ? 'Inactive' : isOutOfStock ? 'Out of stock' : isLowStock ? 'Low stock' : 'In stock';
   Color get statusColor =>
       !isActive ? const Color(0xFF64748B) : isOutOfStock ? const Color(0xFFE11D48) : isLowStock ? const Color(0xFFD98A25) : const Color(0xFF087443);
+
+  Product withStock(double value) => Product(
+        id: id, name: name, sku: sku, barcode: barcode, plu: plu,
+        category: category, department: department, unit: unit,
+        costPrice: costPrice, retailPrice: retailPrice,
+        wholesalePrice: wholesalePrice, stock: value,
+        reorderLevel: reorderLevel, isWeighed: isWeighed,
+        isActive: isActive, taxRate: taxRate,
+        packDescription: packDescription,
+      );
 }
 
 // â”€â”€â”€ Category â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
