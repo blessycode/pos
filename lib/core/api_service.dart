@@ -233,7 +233,7 @@ class ApiService {
 
   double _number(dynamic value) => double.tryParse(value?.toString() ?? '') ?? 0;
 
-  Future<List<dynamic>> _all(String path) async {
+  Future<List<dynamic>> _all(String path, {int? limit}) async {
     final rows = <dynamic>[];
     String? next = path;
     while (next != null) {
@@ -241,6 +241,9 @@ class ApiService {
       if (data is List) { rows.addAll(data); break; }
       if (data is! Map) break;
       rows.addAll((data['results'] as List?) ?? const []);
+      if (limit != null && rows.length >= limit) {
+        return rows.take(limit).toList();
+      }
       next = data['next']?.toString();
     }
     return rows;
@@ -249,7 +252,7 @@ class ApiService {
   Future<void> refreshBusinessData() async {
     final results = await Future.wait([
       _all('/products/'), _all('/inventory/'), _all('/categories/'),
-      _all('/customers/'), _all('/sales/'), _all('/cash-sessions/'),
+      _all('/customers/'), _all('/sales/?ordering=-created_at', limit: 100), _all('/cash-sessions/'),
       _all('/locations/'), _send('GET', '/settings/exchange-rate/'),
     ]);
     final inventory = results[1] as List;
@@ -401,7 +404,7 @@ class ApiService {
   }
 
   Future<void> refreshAuditLogs() async {
-    final rows = await _all('/audit-logs/');
+    final rows = await _all('/audit-logs/', limit: 100);
     DummyData.auditLogs = rows.map((row) {
       final details = Map<String, dynamic>.from(row['details'] as Map? ?? const {});
       final entity = row['entity_type']?.toString() ?? 'System';

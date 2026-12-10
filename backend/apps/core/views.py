@@ -1,9 +1,26 @@
+import os
+import secrets
+
+from django.core.management import call_command
 from rest_framework import permissions, serializers, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from apps.core.models import ExchangeRate
 from apps.core.permissions import IsAdministrator
 from apps.audit.models import AuditLog
+
+
+class OperationalDataPruneView(APIView):
+    permission_classes = [permissions.AllowAny]
+    authentication_classes = []
+
+    def get(self, request):
+        expected = os.environ.get('CRON_SECRET', '')
+        supplied = request.headers.get('Authorization', '')
+        if not expected or not secrets.compare_digest(supplied, f'Bearer {expected}'):
+            return Response({'detail': 'Not authorized.'}, status=status.HTTP_401_UNAUTHORIZED)
+        call_command('prune_operational_data', days=30, verbosity=0)
+        return Response({'detail': 'Operational data cleanup completed.'})
 
 
 class ExchangeRateSerializer(serializers.ModelSerializer):

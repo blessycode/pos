@@ -57,7 +57,7 @@ from apps.expenses.views import ExpenseViewSet
 
 # Audit
 from apps.audit.views import AuditLogViewSet
-from apps.core.views import ExchangeRateView
+from apps.core.views import ExchangeRateView, OperationalDataPruneView
 
 # Reports & Exports
 from apps.reports.views import (
@@ -102,6 +102,7 @@ urlpatterns = [
     path('api/v1/auth/change-password/', ChangeOwnPasswordView.as_view(), name='change_own_password'),
     path('api/v1/maintenance/reset-production-data/', ProductionDataResetView.as_view(), name='reset_production_data'),
     path('api/v1/maintenance/reset-production-users/', ProductionUserResetView.as_view(), name='reset_production_users'),
+    path('api/v1/maintenance/prune/', OperationalDataPruneView.as_view(), name='prune_operational_data'),
     path('api/v1/settings/exchange-rate/', ExchangeRateView.as_view(), name='exchange_rate'),
 
     # POS Operational Endpoints
