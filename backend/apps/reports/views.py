@@ -1,4 +1,5 @@
 from decimal import Decimal
+from datetime import datetime, time, timedelta
 from django.db.models import Sum, Count, F, ExpressionWrapper, DecimalField
 from django.utils import timezone
 from rest_framework.views import APIView
@@ -9,6 +10,100 @@ from apps.inventory.models import Inventory
 from apps.locations.models import Location
 from apps.products.models import Product
 from apps.core.permissions import IsManagerOrAdmin
+from apps.expenses.models import Expense
+from apps.customers.models import Customer
+
+
+class BusinessOverviewView(APIView):
+    permission_classes = [IsManagerOrAdmin]
+
+    def get(self, request):
+        today = timezone.localdate()
+        period = request.query_params.get('period', 'week')
+        if period == 'today':
+            start_date, end_date = today, today + timedelta(days=1)
+        elif period == 'yesterday':
+            start_date, end_date = today - timedelta(days=1), today
+        elif period == 'month':
+            start_date = today.replace(day=1)
+            end_date = (start_date.replace(day=28) + timedelta(days=4)).replace(day=1)
+        else:
+            start_date = today - timedelta(days=today.weekday())
+            end_date = start_date + timedelta(days=7)
+        start = timezone.make_aware(datetime.combine(start_date, time.min))
+        end = timezone.make_aware(datetime.combine(end_date, time.min))
+        department = request.query_params.get('department', 'All').upper()
+        if department not in {'ALL', 'GROCERY', 'BUTCHERY'}:
+            department = 'ALL'
+
+        sales = Sale.objects.filter(
+            status=SaleStatus.COMPLETED, created_at__gte=start, created_at__lt=end,
+        )
+        inventory = Inventory.objects.filter(product__is_active=True)
+        expenses = Expense.objects.filter(date__gte=start_date, date__lt=end_date)
+        if department != 'ALL':
+            sales = sales.filter(location__department=department)
+            inventory = inventory.filter(location__department=department)
+            expenses = expenses.filter(location__department=department)
+
+        net_sales = sales.aggregate(total=Sum('total_amount'))['total'] or Decimal('0')
+        expense_total = expenses.aggregate(total=Sum('amount'))['total'] or Decimal('0')
+        stock_alerts = inventory.filter(
+            quantity_on_hand__lte=F('reorder_level')
+        ).values('product_id').distinct().count()
+
+        product_totals = {}
+        cost_of_goods = Decimal('0')
+        items = SaleItem.objects.filter(sale__in=sales).select_related('sale', 'product', 'product__unit')
+        for item in items:
+            factor = (
+                (item.sale.subtotal_amount - item.sale.discount_amount) / item.sale.subtotal_amount
+                if item.sale.subtotal_amount else Decimal('1')
+            )
+            revenue = item.unit_sale_price * item.quantity * factor
+            cost = item.unit_cost_price * item.quantity
+            cost_of_goods += cost
+            row = product_totals.setdefault(str(item.product_id), {
+                'name': item.product.name,
+                'unit': item.product.unit.short_code,
+                'quantity': Decimal('0'),
+                'revenue': Decimal('0'),
+            })
+            row['quantity'] += item.quantity
+            row['revenue'] += revenue
+
+        net_sales_before_tax = sales.aggregate(
+            subtotal=Sum('subtotal_amount'), discount=Sum('discount_amount')
+        )
+        profit_revenue = (
+            (net_sales_before_tax['subtotal'] or Decimal('0')) -
+            (net_sales_before_tax['discount'] or Decimal('0'))
+        )
+        gross_profit = profit_revenue - cost_of_goods
+        gross_margin = gross_profit / profit_revenue * 100 if profit_revenue else Decimal('0')
+        top_sellers = sorted(
+            product_totals.values(), key=lambda row: (row['quantity'], row['revenue']), reverse=True
+        )[:5]
+
+        return Response({
+            'period': period,
+            'department': department,
+            'start_date': str(start_date),
+            'end_date': str(end_date),
+            'net_sales': str(net_sales),
+            'transactions': sales.count(),
+            'gross_profit': str(gross_profit),
+            'gross_margin': str(gross_margin),
+            'stock_alerts': stock_alerts,
+            'operating_expenses': str(expense_total),
+            'customer_credit': str(
+                Customer.objects.filter(is_active=True).aggregate(total=Sum('current_balance'))['total'] or Decimal('0')
+            ),
+            'top_sellers': [{
+                'name': row['name'], 'unit': row['unit'],
+                'quantity': str(row['quantity']), 'revenue': str(row['revenue']),
+            } for row in top_sellers],
+        })
 
 class DailySalesSummaryView(APIView):
     permission_classes = [IsManagerOrAdmin]

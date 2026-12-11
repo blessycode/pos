@@ -61,7 +61,7 @@ from apps.core.views import ExchangeRateView, OperationalDataPruneView
 
 # Reports & Exports
 from apps.reports.views import (
-    DailySalesSummaryView,
+    DailySalesSummaryView, BusinessOverviewView,
     StockValuationView,
     LowStockAlertView
 )
@@ -115,6 +115,7 @@ urlpatterns = [
 
     # Reports
     path('api/v1/reports/daily-sales/', DailySalesSummaryView.as_view(), name='report_daily_sales'),
+    path('api/v1/reports/business-overview/', BusinessOverviewView.as_view(), name='report_business_overview'),
     path('api/v1/reports/stock-valuation/', StockValuationView.as_view(), name='report_stock_valuation'),
     path('api/v1/reports/low-stock/', LowStockAlertView.as_view(), name='report_low_stock'),
 

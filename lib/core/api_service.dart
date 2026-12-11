@@ -21,6 +21,7 @@ class ApiService {
   static const _accessKey = 'primechoice_access_token';
   static const _refreshKey = 'primechoice_refresh_token';
   static const _userKey = 'primechoice_verified_user';
+  static const _offlineCacheTimeKey = 'primechoice_offline_cache_updated_at';
 
   final String baseUrl = const String.fromEnvironment(
     'API_BASE_URL',
@@ -74,19 +75,23 @@ class ApiService {
   }
 
   Future<void> _finishLoginInBackground(AppUser user) async {
-    if (user.isCashier) {
-      try {
-        await refreshOfflineCache();
-        await OfflineStore.instance.loadProducts();
-      } catch (_) {}
-    }
-    try { await refreshBusinessData(); } catch (_) {}
-    if (user.isCashier) {
-      try {
-        final sync = await syncPendingSales();
-        if (sync['pending'] == 0) await refreshOfflineCache();
-      } catch (_) {}
-    }
+    if (!user.isCashier) return;
+    try {
+      await refreshOfflineCache();
+      await OfflineStore.instance.loadProducts();
+    } catch (_) {}
+    try {
+      await Future.wait([
+        _refreshCustomers(), _refreshSales(),
+        _refreshSessionsAndCashiers(), _refreshExchangeRate(),
+      ]);
+    } catch (_) {}
+    try {
+      final sync = await syncPendingSales();
+      if ((sync['synced'] as int? ?? 0) > 0) {
+        await Future.wait([_refreshSales(), _refreshCatalog()]);
+      }
+    } catch (_) {}
   }
 
   Future<AppUser> _loginCachedCashier(String identifier, String pin) async {
@@ -113,10 +118,17 @@ class ApiService {
     try {
       await loadCurrentUser();
       if (DummyData.currentUser.isCashier) {
-        try { await refreshOfflineCache(); } catch (_) {}
+        try { await _refreshOfflineCacheIfStale(); } catch (_) {}
         await OfflineStore.instance.loadProducts();
+        try {
+          await Future.wait([
+            _refreshCustomers(), _refreshSales(),
+            _refreshSessionsAndCashiers(), _refreshExchangeRate(),
+          ]);
+        } catch (_) {}
+      } else {
+        try { await refreshBusinessData(); } catch (_) {}
       }
-      try { await refreshBusinessData(); } catch (_) {}
       return true;
     } on ApiException catch (error) {
       if (error.statusCode == 0) {
@@ -236,6 +248,7 @@ class ApiService {
     await _storage.delete(key: _accessKey);
     await _storage.delete(key: _refreshKey);
     await _storage.delete(key: _userKey);
+    await _storage.delete(key: _offlineCacheTimeKey);
     DummyData.clearAll();
   }
 
@@ -488,6 +501,12 @@ class ApiService {
         )).toList();
   }
 
+  Future<void> _refreshExchangeRate() async {
+    final rate = await _send('GET', '/settings/exchange-rate/') as Map;
+    final value = rate['rate'] ?? rate['usd_to_zwg'];
+    DummyData.exchangeRate = value == null ? null : _number(value);
+  }
+
   Future<void> _refreshSales() async {
     final results = await Future.wait([
       _all('/sales/?ordering=-created_at', limit: 100),
@@ -555,6 +574,17 @@ class ApiService {
           ? product
           : product.withStock((product.stock - quantity).clamp(0.0, double.infinity).toDouble());
     }).toList();
+    final paymentMethod = payments.isEmpty ? '' : '${payments.first['method']}';
+    if (paymentMethod == 'CASH_USD' || paymentMethod == 'CASH_ZWG') {
+      final cashAmount = _number(row['total_amount']);
+      DummyData.cashSessions = DummyData.cashSessions.map((session) {
+        final currentOperator = session.operatorId == DummyData.currentUser.id;
+        final currentDepartment = session.department == department;
+        return session.isOpen && currentOperator && currentDepartment
+            ? session.withAdditionalCashSale(cashAmount)
+            : session;
+      }).toList();
+    }
   }
 
   Future<void> _refreshSessionsAndCashiers() async {
@@ -716,6 +746,40 @@ class ApiService {
     }).toList();
   }
 
+  Future<BusinessOverview> fetchBusinessOverview({
+    required String period,
+    required String department,
+  }) async {
+    final periodCode = switch (period) {
+      'Today' => 'today',
+      'Yesterday' => 'yesterday',
+      'This month' => 'month',
+      _ => 'week',
+    };
+    final query = Uri(queryParameters: {
+      'period': periodCode,
+      if (department != 'All') 'department': department,
+    }).query;
+    final row = await _send('GET', '/reports/business-overview/?$query')
+        as Map<String, dynamic>;
+    return BusinessOverview(
+      netSales: _number(row['net_sales']),
+      transactions: int.tryParse('${row['transactions']}') ?? 0,
+      grossProfit: _number(row['gross_profit']),
+      grossMargin: _number(row['gross_margin']),
+      stockAlerts: int.tryParse('${row['stock_alerts']}') ?? 0,
+      operatingExpenses: _number(row['operating_expenses']),
+      customerCredit: _number(row['customer_credit']),
+      topSellers: ((row['top_sellers'] as List?) ?? const [])
+          .map((item) => DashboardTopSeller(
+                name: '${item['name']}', unit: '${item['unit']}',
+                quantity: _number(item['quantity']),
+                revenue: _number(item['revenue']),
+              ))
+          .toList(),
+    );
+  }
+
   Future<void> createCashier({
     required String fullName, required String phone, required String department,
     required String operatorId, required String username, required String password,
@@ -737,9 +801,19 @@ class ApiService {
     final data = await _send('GET', '/offline/bootstrap/') as Map<String, dynamic>;
     await OfflineStore.instance.replaceBootstrap(data);
     _offlineCacheUpdatedAt = DateTime.now();
+    await _storage.write(
+      key: _offlineCacheTimeKey,
+      value: _offlineCacheUpdatedAt!.toUtc().toIso8601String(),
+    );
   }
 
   Future<void> _refreshOfflineCacheIfStale() async {
+    if (_offlineCacheUpdatedAt == null) {
+      final stored = await _storage.read(key: _offlineCacheTimeKey);
+      _offlineCacheUpdatedAt = stored == null
+          ? null
+          : DateTime.tryParse(stored)?.toLocal();
+    }
     final fresh = _offlineCacheUpdatedAt != null &&
         DateTime.now().difference(_offlineCacheUpdatedAt!) < const Duration(minutes: 15);
     if (!fresh) await refreshOfflineCache();
@@ -1073,13 +1147,41 @@ class ApiService {
   }
 
   Future<void> voidSale({required String saleId, required String reason}) async {
+    final trimmedReason = reason.trim();
     await _send('POST', '/sales/$saleId/void/', body: {
-      'reason': reason.trim(),
+      'reason': trimmedReason,
     });
-    await Future.wait([
-      _refreshSales(), _refreshCatalog(), _refreshCustomers(), _refreshSessionsAndCashiers(),
-    ]);
-    await refreshAuditLogs();
+
+    final index = DummyData.sales.indexWhere((sale) => sale.id == saleId);
+    if (index >= 0) {
+      final voidedSale = DummyData.sales[index];
+      DummyData.sales[index] = voidedSale.withVoidReason(trimmedReason);
+      for (final item in voidedSale.items) {
+        final productIndex = DummyData.products.indexWhere(
+          (product) => product.id == item.productId,
+        );
+        if (productIndex >= 0) {
+          final product = DummyData.products[productIndex];
+          DummyData.products[productIndex] = product.withStock(
+            product.stock + item.quantity,
+          );
+        }
+      }
+    }
+    unawaited(_refreshAfterVoid());
+  }
+
+  Future<void> _refreshAfterVoid() async {
+    try {
+      await Future.wait([_refreshSales(), _refreshCatalog()]);
+    } catch (_) {
+      // Local state already reflects the successful server operation.
+    }
+    try {
+      await refreshAuditLogs();
+    } catch (_) {
+      // Audit refresh can retry when the screen is next opened.
+    }
   }
 
   Future<Uint8List> downloadReceiptPdf(String receiptNumber) =>
@@ -1216,7 +1318,6 @@ class ApiService {
       final data = await _send('POST', '/sales/checkout/', body: body)
           as Map<String, dynamic>;
       _applyCheckoutResponse(data, department, items);
-      await _refreshSessionsAndCashiers();
       if (method == 'STORE_CREDIT') await _refreshCustomers();
       try {
         final sync = await syncPendingSales();

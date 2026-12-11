@@ -254,6 +254,29 @@ class Sale {
     'voided' => const Color(0xFF64748B),
     _ => const Color(0xFF087443),
   };
+
+  Sale withVoidReason(String reason) => Sale(
+    id: id,
+    receiptNumber: receiptNumber,
+    dateTime: dateTime,
+    customerName: customerName,
+    cashierName: cashierName,
+    tillNumber: tillNumber,
+    saleType: saleType,
+    paymentMethod: paymentMethod,
+    subtotal: subtotal,
+    discount: discount,
+    tax: tax,
+    total: total,
+    status: 'voided',
+    voidReason: reason,
+    department: department,
+    items: items,
+    tenderedAmount: tenderedAmount,
+    changeAmount: changeAmount,
+    exchangeRate: exchangeRate,
+    zwgTotal: zwgTotal,
+  );
 }
 
 // â”€â”€â”€ Cash Session / Till â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -291,6 +314,15 @@ class CashSession {
   });
 
   bool get isOpen => status == 'OPEN';
+
+  CashSession withAdditionalCashSale(double amount) => CashSession(
+        id: id, tillNumber: tillNumber, locationName: locationName,
+        department: department, operatorName: operatorName,
+        operatorId: operatorId, openedAt: openedAt, closedAt: closedAt,
+        openingFloat: openingFloat, cashSales: cashSales + amount,
+        expectedCash: expectedCash + amount, actualCash: actualCash,
+        variance: variance, status: status,
+      );
 }
 
 // â”€â”€â”€ Cashier Operator â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -386,6 +418,42 @@ class AuditLog {
     required this.department,
     required this.reference,
     required this.details,
+  });
+}
+
+class DashboardTopSeller {
+  final String name;
+  final String unit;
+  final double quantity;
+  final double revenue;
+
+  const DashboardTopSeller({
+    required this.name,
+    required this.unit,
+    required this.quantity,
+    required this.revenue,
+  });
+}
+
+class BusinessOverview {
+  final double netSales;
+  final int transactions;
+  final double grossProfit;
+  final double grossMargin;
+  final int stockAlerts;
+  final double operatingExpenses;
+  final double customerCredit;
+  final List<DashboardTopSeller> topSellers;
+
+  const BusinessOverview({
+    required this.netSales,
+    required this.transactions,
+    required this.grossProfit,
+    required this.grossMargin,
+    required this.stockAlerts,
+    required this.operatingExpenses,
+    required this.customerCredit,
+    required this.topSellers,
   });
 }
 

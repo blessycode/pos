@@ -107,6 +107,16 @@ class _SalesScreenState extends State<SalesScreen> {
                             ),
                           );
                         }
+                      } catch (error) {
+                        if (dialogContext.mounted) {
+                          setDialogState(() => submitting = false);
+                          ScaffoldMessenger.of(dialogContext).showSnackBar(
+                            SnackBar(
+                              content: Text('Could not void receipt: $error'),
+                              backgroundColor: AppColors.error,
+                            ),
+                          );
+                        }
                       }
                     },
               icon: submitting

@@ -15,6 +15,8 @@ from apps.transfers.services import dispatch_stock_transfer, receive_stock_trans
 from apps.purchases.models import Purchase, PurchaseItem, PurchaseStatus
 from apps.purchases.services import receive_purchase_order
 from apps.cash_sessions.models import CashSession, CashSessionStatus
+from apps.customers.models import Customer
+from apps.expenses.models import Expense
 
 User = get_user_model()
 
@@ -348,6 +350,52 @@ class PrimeChoiceRESTAPITests(APITestCase):
         self.assertEqual(response.status_code, status.HTTP_200_OK)
         self.assertIn('total_revenue', response.data)
         self.assertIn('outlets', response.data)
+
+    def test_business_overview_uses_database_figures_and_excludes_voids(self):
+        Customer.objects.create(
+            name='Credit Customer', current_balance=Decimal('12.50')
+        )
+        Expense.objects.create(
+            location=self.outlet, recorded_by=self.admin,
+            title='Generator fuel', amount=Decimal('4.25'),
+        )
+        self.client.force_authenticate(user=self.teller)
+        completed = self.client.post('/api/v1/sales/checkout/', {
+            'location_id': str(self.outlet.id),
+            'idempotency_key': 'OVERVIEW-COMPLETED-001',
+            'items': [{'product_id': str(self.rice.id), 'quantity': '2'}],
+            'payments': [{
+                'method': 'CASH_USD', 'amount': '12.00',
+                'currency': 'USD', 'exchange_rate': '1.000000',
+            }],
+        }, format='json')
+        voided = self.client.post('/api/v1/sales/checkout/', {
+            'location_id': str(self.outlet.id),
+            'idempotency_key': 'OVERVIEW-VOIDED-001',
+            'items': [{'product_id': str(self.rice.id), 'quantity': '1'}],
+            'payments': [{
+                'method': 'CASH_USD', 'amount': '6.00',
+                'currency': 'USD', 'exchange_rate': '1.000000',
+            }],
+        }, format='json')
+        self.assertEqual(completed.status_code, status.HTTP_201_CREATED)
+        self.assertEqual(voided.status_code, status.HTTP_201_CREATED)
+
+        self.client.force_authenticate(user=self.admin)
+        self.client.post(
+            f"/api/v1/sales/{voided.data['id']}/void/",
+            {'reason': 'Duplicate receipt'}, format='json',
+        )
+        response = self.client.get(
+            '/api/v1/reports/business-overview/?period=today&department=GROCERY'
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data['net_sales'], '12')
+        self.assertEqual(response.data['transactions'], 1)
+        self.assertEqual(response.data['gross_profit'], '4.00000000')
+        self.assertEqual(response.data['operating_expenses'], '4.25')
+        self.assertEqual(response.data['customer_credit'], '12.5')
 
     def test_management_modules_persist_and_return_data(self):
         self.client.force_authenticate(user=self.admin)

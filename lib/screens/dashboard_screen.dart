@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../core/theme.dart';
 import '../core/dummy_data.dart';
 import '../core/formatters.dart';
+import '../core/api_service.dart';
 import '../widgets/shared.dart';
 import 'admin_shell.dart';
 
@@ -43,8 +44,42 @@ class DashboardScreen extends StatefulWidget {
 class _DashboardScreenState extends State<DashboardScreen> {
   String _period = 'This week';
   String _department = 'All';
+  BusinessOverview? _overview;
+  bool _overviewLoading = true;
+  String? _overviewError;
+  int _overviewRequest = 0;
 
   static const _periods = ['Today', 'Yesterday', 'This week', 'This month'];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadOverview();
+  }
+
+  Future<void> _loadOverview() async {
+    final request = ++_overviewRequest;
+    setState(() {
+      _overviewLoading = true;
+      _overviewError = null;
+      _overview = null;
+    });
+    try {
+      final result = await ApiService.instance.fetchBusinessOverview(
+        period: _period,
+        department: _department,
+      );
+      if (!mounted || request != _overviewRequest) return;
+      setState(() => _overview = result);
+    } on ApiException catch (error) {
+      if (!mounted || request != _overviewRequest) return;
+      setState(() => _overviewError = error.message);
+    } finally {
+      if (mounted && request == _overviewRequest) {
+        setState(() => _overviewLoading = false);
+      }
+    }
+  }
 
   List<Sale> get _scopedSales {
     final now = DateTime.now();
@@ -62,53 +97,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }).toList();
   }
 
-  double get _netSales => _scopedSales.fold(0.0, (sum, s) => sum + s.total);
-  int get _txCount => _scopedSales.length;
+  double get _netSales => _overview?.netSales ?? 0;
+  int get _txCount => _overview?.transactions ?? 0;
 
-  double get _grossProfit {
-    double profit = 0;
-    for (final s in _scopedSales) {
-      for (final item in s.items) {
-        final p = DummyData.products.where((x) => x.id == item.productId).firstOrNull;
-        if (p != null) {
-          profit += (item.unitPrice - p.costPrice) * item.quantity;
-        }
-      }
-    }
-    return profit;
-  }
-
-  double get _grossMargin => _netSales > 0 ? (_grossProfit / _netSales * 100) : 0;
-  int get _lowStockCount => _scopedProducts.where((p) => p.isLowStock || p.isOutOfStock).length;
+  double get _grossProfit => _overview?.grossProfit ?? 0;
+  double get _grossMargin => _overview?.grossMargin ?? 0;
+  int get _lowStockCount => _overview?.stockAlerts ?? 0;
 
   List<_TopSeller> get _topSellers {
-    final totals = <String, _TopSeller>{};
-    for (final sale in _scopedSales) {
-      for (final item in sale.items) {
-        final key = item.productId.isEmpty ? item.productName : item.productId;
-        final current = totals[key];
-        totals[key] = _TopSeller(
-          name: item.productName,
-          unit: item.unit,
-          quantity: (current?.quantity ?? 0) + item.quantity,
-          revenue: (current?.revenue ?? 0) + item.lineTotal,
-        );
-      }
-    }
-    final ranked = totals.values.toList()
-      ..sort((a, b) {
-        final quantityOrder = b.quantity.compareTo(a.quantity);
-        return quantityOrder != 0 ? quantityOrder : b.revenue.compareTo(a.revenue);
-      });
-    return ranked.take(5).toList();
+    return (_overview?.topSellers ?? const [])
+        .map((item) => _TopSeller(
+              name: item.name, unit: item.unit,
+              quantity: item.quantity, revenue: item.revenue,
+            ))
+        .toList();
   }
-  double get _expensesTotal => DummyData.expenses.where((e) {
-        if (!_isInPeriod(e.date.toLocal(), _period, DateTime.now())) return false;
-        if (_department == 'GROCERY') return e.allocation == 'Grocery';
-        if (_department == 'BUTCHERY') return e.allocation == 'Butchery';
-        return true;
-      }).fold(0.0, (sum, e) => sum + e.amount);
-  double get _outstandingCredit => DummyData.customers.fold(0.0, (sum, c) => sum + c.outstandingBalance);
+  double get _expensesTotal => _overview?.operatingExpenses ?? 0;
+  double get _outstandingCredit => _overview?.customerCredit ?? 0;
 
   String _greeting() {
     final h = DateTime.now().hour;
@@ -182,7 +187,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           backgroundColor: Colors.white,
                           selectedColor: AppColors.primary,
                           side: BorderSide(color: active ? AppColors.primary : AppColors.border),
-                          onSelected: (_) => setState(() => _period = p),
+                          onSelected: (_) {
+                            setState(() => _period = p);
+                            _loadOverview();
+                          },
                         ),
                       );
                     }),
@@ -211,7 +219,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           backgroundColor: Colors.white,
                           selectedColor: color,
                           side: BorderSide(color: active ? color : AppColors.border),
-                          onSelected: (_) => setState(() => _department = d.$1),
+                          onSelected: (_) {
+                            setState(() => _department = d.$1);
+                            _loadOverview();
+                          },
                         ),
                       );
                     }),
@@ -221,6 +232,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
               const SizedBox(height: AppSpacing.lg),
 
               // ─── Responsive 2-Col / 4-Col KPI Grid ─────────
+              if (_overviewLoading) ...[
+                const LinearProgressIndicator(minHeight: 2),
+                const SizedBox(height: AppSpacing.sm),
+              ],
+              if (_overviewError != null) ...[
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.cloud_off_outlined),
+                    title: const Text('Could not load database totals'),
+                    subtitle: Text(_overviewError!),
+                    trailing: TextButton(
+                      onPressed: _loadOverview,
+                      child: const Text('Retry'),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.sm),
+              ],
               ResponsiveKpiGrid(
                 mobileColumns: 2,
                 tabletColumns: 3,
